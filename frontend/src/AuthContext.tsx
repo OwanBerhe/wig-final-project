@@ -2,7 +2,7 @@ import { createContext, useContext, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, TOKEN_KEY } from './api'
 
-type User = { id: number; email: string }
+type User = { user_id: number; email: string; username: string; role: string }
 
 type RegisterData = {
   email: string
