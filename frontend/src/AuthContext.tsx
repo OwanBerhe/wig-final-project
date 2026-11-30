@@ -28,7 +28,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem(USER_KEY)
-    return saved ? JSON.parse(saved) : null
+    try {
+      return saved ? JSON.parse(saved) : null
+    } catch {
+      return null
+    }
   })
 
   async function login(email: string, password: string) {
@@ -43,7 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function register(data: RegisterData) {
-    await api('/users', { method: 'POST', body: JSON.stringify(data) })
+    await api('/auth/register', { method: 'POST', body: JSON.stringify(data) })
     await login(data.email, data.password)
   }
 

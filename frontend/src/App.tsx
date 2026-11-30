@@ -5,6 +5,14 @@ import Login from './pages/Login'
 import Detail from './pages/Detail'
 import Search from './pages/Search'
 import Chat from './pages/Chat'
+import Concerts from './pages/Concerts'
+import Artists from './pages/Artists'
+import Venues from './pages/Venues'
+import ArtistDetail from './pages/ArtistDetail'
+import VenueDetail from './pages/VenueDetail'
+import ConcertForm from './pages/ConcertForm'
+import ArtistForm from './pages/ArtistForm'
+import VenueForm from './pages/VenueForm'
 import { AuthProvider } from './AuthContext'
 
 export default function App() {
@@ -17,6 +25,18 @@ export default function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/search" element={<Search />} />
             <Route path="/items/:id" element={<Detail />} />
+            <Route path="/concerts" element={<Concerts />} />
+            <Route path="/concerts/new" element={<ConcertForm />} />
+            <Route path="/concerts/:id" element={<Detail />} />
+            <Route path="/concerts/:id/edit" element={<ConcertForm />} />
+            <Route path="/artists" element={<Artists />} />
+            <Route path="/artists/new" element={<ArtistForm />} />
+            <Route path="/artists/:id" element={<ArtistDetail />} />
+            <Route path="/artists/:id/edit" element={<ArtistForm />} />
+            <Route path="/venues" element={<Venues />} />
+            <Route path="/venues/new" element={<VenueForm />} />
+            <Route path="/venues/:id" element={<VenueDetail />} />
+            <Route path="/venues/:id/edit" element={<VenueForm />} />
             <Route path="/chat" element={<Chat />} />
             <Route path="/chat/:id" element={<Chat />} />
           </Route>

@@ -15,6 +15,9 @@ export default function Layout() {
       <nav className="nav">
         <strong>Wig Project</strong>
         <Link to="/">Home</Link>
+        <Link to="/concerts">Concerts</Link>
+        <Link to="/artists">Artists</Link>
+        <Link to="/venues">Venues</Link>
         <Link to="/search">Search</Link>
         {token && <Link to="/chat">Messages</Link>}
         {token ? (

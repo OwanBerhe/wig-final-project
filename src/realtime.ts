@@ -3,23 +3,29 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { verifyToken } from './middleware/auth'
 import { cleanBody, createMessage, getMemberIds, isMember } from './services/chat'
 import type { ChatMessage, ConversationSummary } from './services/chat'
+import { concertExists, createLiveMessage } from './services/liveChat'
+import type { LiveMessage } from './services/liveChat'
 
 // Server -> client events
 export type ServerEvent =
   | { type: 'message'; message: ChatMessage }
   | { type: 'conversation'; conversation_id: number }
+  | { type: 'live_message'; message: LiveMessage }
   | { type: 'error'; error: string; client_id?: string }
 
 // Client -> server events
-type ClientEvent = {
-  type: 'send'
-  conversation_id: number
-  body: string
-  client_id?: string
-}
+type ClientEvent =
+  // private / group message
+  | { type: 'send'; conversation_id: number; body: string; client_id?: string }
+  // concert live chat: join a concert's room to receive its messages, then send
+  | { type: 'join_concert'; concert_id: number }
+  | { type: 'leave_concert'; concert_id: number }
+  | { type: 'send_live'; concert_id: number; body: string; client_id?: string }
 
 // Every open socket, grouped by user (one user can have several tabs open)
 const socketsByUser = new Map<number, Set<WebSocket>>()
+// Sockets watching each concert's live chat
+const socketsByConcert = new Map<number, Set<WebSocket>>()
 
 export function sendToUsers(userIds: number[], event: ServerEvent) {
   const data = JSON.stringify(event)
@@ -27,6 +33,13 @@ export function sendToUsers(userIds: number[], event: ServerEvent) {
     for (const socket of socketsByUser.get(id) ?? []) {
       if (socket.readyState === WebSocket.OPEN) socket.send(data)
     }
+  }
+}
+
+function sendToConcert(concertId: number, event: ServerEvent) {
+  const data = JSON.stringify(event)
+  for (const socket of socketsByConcert.get(concertId) ?? []) {
+    if (socket.readyState === WebSocket.OPEN) socket.send(data)
   }
 }
 
@@ -42,6 +55,17 @@ export async function postMessage(
   return message
 }
 
+// Same idea for concert live chat: save, then push to everyone in the room
+export async function postLiveMessage(
+  concertId: number,
+  userId: number,
+  body: string
+): Promise<LiveMessage> {
+  const message = await createLiveMessage(concertId, userId, body)
+  sendToConcert(concertId, { type: 'live_message', message })
+  return message
+}
+
 export function announceConversation(conversation: ConversationSummary) {
   sendToUsers(
     conversation.members.map((m) => m.user_id),
@@ -51,10 +75,12 @@ export function announceConversation(conversation: ConversationSummary) {
 
 export function attachRealtime(server: Server) {
   const wss = new WebSocketServer({ server, path: '/ws' })
+  wss.on('error', (err) => console.error('websocket server error:', err.message))
   const alive = new WeakMap<WebSocket, boolean>()
 
   wss.on('connection', (socket, req) => {
-    // Browsers can't set headers on a WebSocket, so the token comes in the URL
+    // Browsers can't set headers on a WebSocket, so the JWT comes in the URL
+    // and is checked before the connection is accepted
     const token = new URL(req.url ?? '', 'http://localhost').searchParams.get('token')
     const userId = token ? verifyToken(token) : null
     if (!userId) {
@@ -65,9 +91,19 @@ export function attachRealtime(server: Server) {
     let sockets = socketsByUser.get(userId)
     if (!sockets) socketsByUser.set(userId, (sockets = new Set()))
     sockets.add(socket)
+    const joinedConcerts = new Set<number>()
     alive.set(socket, true)
 
     socket.on('pong', () => alive.set(socket, true))
+    // Without a listener, a malformed frame emits an unhandled 'error' and crashes the process
+    socket.on('error', (err) => console.error('socket error:', err.message))
+
+    function leaveConcert(concertId: number) {
+      joinedConcerts.delete(concertId)
+      const room = socketsByConcert.get(concertId)
+      room?.delete(socket)
+      if (room?.size === 0) socketsByConcert.delete(concertId)
+    }
 
     socket.on('message', async (raw) => {
       let event: ClientEvent
@@ -76,24 +112,65 @@ export function attachRealtime(server: Server) {
       } catch {
         return reply(socket, { type: 'error', error: 'Invalid JSON' })
       }
-      if (event?.type !== 'send') return
-
-      const clientId = typeof event.client_id === 'string' ? event.client_id : undefined
-      const conversationId = Number(event.conversation_id)
-      const cleaned = cleanBody(event.body)
-      if ('error' in cleaned) {
-        return reply(socket, { type: 'error', error: cleaned.error, client_id: clientId })
+      // JSON.parse can return null, numbers or strings, which are not events
+      if (typeof event !== 'object' || event === null) {
+        return reply(socket, { type: 'error', error: 'Invalid message' })
       }
+      const clientId =
+        'client_id' in event && typeof event.client_id === 'string' ? event.client_id : undefined
 
       try {
-        if (!Number.isInteger(conversationId) || !(await isMember(conversationId, userId))) {
-          return reply(socket, {
-            type: 'error',
-            error: 'Conversation not found',
-            client_id: clientId,
-          })
+        switch (event?.type) {
+          case 'send': {
+            const conversationId = Number(event.conversation_id)
+            const cleaned = cleanBody(event.body)
+            if ('error' in cleaned) {
+              return reply(socket, { type: 'error', error: cleaned.error, client_id: clientId })
+            }
+            if (!Number.isInteger(conversationId) || !(await isMember(conversationId, userId))) {
+              return reply(socket, {
+                type: 'error',
+                error: 'Conversation not found',
+                client_id: clientId,
+              })
+            }
+            await postMessage(conversationId, userId, cleaned.body)
+            return
+          }
+
+          case 'join_concert': {
+            const concertId = Number(event.concert_id)
+            if (!Number.isInteger(concertId) || !(await concertExists(concertId))) {
+              return reply(socket, { type: 'error', error: 'Concert not found' })
+            }
+            joinedConcerts.add(concertId)
+            let room = socketsByConcert.get(concertId)
+            if (!room) socketsByConcert.set(concertId, (room = new Set()))
+            room.add(socket)
+            return
+          }
+
+          case 'leave_concert':
+            leaveConcert(Number(event.concert_id))
+            return
+
+          case 'send_live': {
+            const concertId = Number(event.concert_id)
+            const cleaned = cleanBody(event.body)
+            if ('error' in cleaned) {
+              return reply(socket, { type: 'error', error: cleaned.error, client_id: clientId })
+            }
+            if (!Number.isInteger(concertId) || !(await concertExists(concertId))) {
+              return reply(socket, {
+                type: 'error',
+                error: 'Concert not found',
+                client_id: clientId,
+              })
+            }
+            await postLiveMessage(concertId, userId, cleaned.body)
+            return
+          }
         }
-        await postMessage(conversationId, userId, cleaned.body)
       } catch (err) {
         console.error(err)
         reply(socket, { type: 'error', error: 'Failed to send message', client_id: clientId })
@@ -103,6 +180,7 @@ export function attachRealtime(server: Server) {
     socket.on('close', () => {
       sockets.delete(socket)
       if (sockets.size === 0) socketsByUser.delete(userId)
+      for (const concertId of [...joinedConcerts]) leaveConcert(concertId)
     })
   })
 
