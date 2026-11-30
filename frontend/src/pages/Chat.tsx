@@ -95,6 +95,8 @@ export default function Chat() {
         loadConversations()
         return
       }
+      // Concert live chat events are handled on the concert page
+      if (event.type !== 'message') return
 
       const msg = event.message
       if (msg.conversation_id === activeIdRef.current) {

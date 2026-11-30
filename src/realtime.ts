@@ -105,6 +105,13 @@ export function attachRealtime(server: Server) {
       if (room?.size === 0) socketsByConcert.delete(concertId)
     }
 
+    function leaveConcert(concertId: number) {
+      joinedConcerts.delete(concertId)
+      const room = socketsByConcert.get(concertId)
+      room?.delete(socket)
+      if (room?.size === 0) socketsByConcert.delete(concertId)
+    }
+
     socket.on('message', async (raw) => {
       let event: ClientEvent
       try {

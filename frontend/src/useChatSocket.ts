@@ -9,9 +9,20 @@ export type ChatMessage = {
   sent_at: string
 }
 
+// A concert live chat message
+export type LiveMessage = {
+  message_id: number
+  concert_id: number
+  user_id: number
+  username: string
+  body: string
+  sent_at: string
+}
+
 export type ServerEvent =
   | { type: 'message'; message: ChatMessage }
   | { type: 'conversation'; conversation_id: number }
+  | { type: 'live_message'; message: LiveMessage }
   | { type: 'error'; error: string; client_id?: string }
 
 export type SocketStatus = 'connecting' | 'open' | 'closed'
@@ -77,13 +88,21 @@ export function useChatSocket(
     }
   }, [token])
 
-  // Returns false if the socket isn't open, so the caller can fall back to REST
-  const send = useCallback((conversationId: number, body: string) => {
+  // Sends any client event. Returns false if the socket isn't open, so the
+  // caller can fall back to REST.
+  const sendEvent = useCallback((event: Record<string, unknown>) => {
     const socket = socketRef.current
     if (!socket || socket.readyState !== WebSocket.OPEN) return false
-    socket.send(JSON.stringify({ type: 'send', conversation_id: conversationId, body }))
+    socket.send(JSON.stringify(event))
     return true
   }, [])
 
-  return { status, send }
+  // Private / group message
+  const send = useCallback(
+    (conversationId: number, body: string) =>
+      sendEvent({ type: 'send', conversation_id: conversationId, body }),
+    [sendEvent]
+  )
+
+  return { status, send, sendEvent }
 }

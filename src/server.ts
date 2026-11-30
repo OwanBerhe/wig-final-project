@@ -12,6 +12,7 @@ import concertsDetailRouter from './routes/concerts-detail'
 
 import authRouter from './routes/auth'
 import conversationsRouter from './routes/conversations'
+import { concertSocialRouter, postsRouter } from './routes/social'
 import { attachRealtime } from './realtime'
 
 const app = express()
@@ -28,6 +29,8 @@ api.get('/health', (_req, res) => {
 api.use('/auth', authRouter)
 api.use('/concerts', concertsDetailRouter)
 api.use('/concerts', concertsRouter)
+api.use('/concerts', concertSocialRouter)
+api.use('/posts', postsRouter)
 api.use('/artists', artistsRouter)
 api.use('/venues', venuesRouter)
 api.use('/users', usersRouter)
