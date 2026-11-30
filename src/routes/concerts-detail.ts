@@ -1,5 +1,9 @@
 import { Router } from 'express'
 import { db } from '../db'
+import { requireAuth } from '../middleware/auth'
+import { cleanBody } from '../services/chat'
+import { concertExists, listLiveMessages } from '../services/liveChat'
+import { postLiveMessage } from '../realtime'
 
 // Kept separate from the main concerts router so we don't edit the same file.
 // Mount alongside it: api.use('/concerts', concertsDetailRouter)
@@ -47,7 +51,7 @@ router.get('/:id', async (req, res) => {
   }
 })
 
-// Read-only live chat for a concert, oldest first
+// Live chat for a concert, oldest first (latest 100). Public, so anyone can read it.
 router.get('/:id/messages', async (req, res) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id)) {
@@ -56,22 +60,36 @@ router.get('/:id/messages', async (req, res) => {
   }
 
   try {
-    const messages = await db
-      .selectFrom('live_chat_message')
-      .innerJoin('users', 'users.user_id', 'live_chat_message.user_id')
-      .select([
-        'live_chat_message.message_id',
-        'live_chat_message.body',
-        'live_chat_message.sent_at',
-        'users.username',
-      ])
-      .where('live_chat_message.concert_id', '=', id)
-      .orderBy('live_chat_message.sent_at')
-      .execute()
-    res.json(messages)
+    res.json(await listLiveMessages(id))
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: 'Failed to fetch messages' })
+  }
+})
+
+// POST /api/concerts/:id/messages { body }
+// Same as sending 'send_live' over the WebSocket: saved, then broadcast to the room.
+router.post('/:id/messages', requireAuth, async (req, res) => {
+  const id = Number(req.params.id)
+  if (!Number.isInteger(id)) {
+    res.status(400).json({ error: 'Invalid concert id' })
+    return
+  }
+
+  try {
+    if (!(await concertExists(id))) {
+      res.status(404).json({ error: 'Concert not found' })
+      return
+    }
+    const cleaned = cleanBody(req.body?.body)
+    if ('error' in cleaned) {
+      res.status(400).json({ error: cleaned.error })
+      return
+    }
+    res.status(201).json(await postLiveMessage(id, req.user_id!, cleaned.body))
+  } catch (err) {
+    console.error(err)
+    res.status(500).json({ error: 'Failed to send message' })
   }
 })
 

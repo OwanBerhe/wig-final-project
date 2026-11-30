@@ -47,3 +47,14 @@ export function requireAuth(req: Request, res: Response, next: NextFunction) {
   req.user_id = user_id
   next()
 }
+
+// For public routes that show extra info to signed-in users (your rating,
+// your ticket). Sets req.user_id when a valid token is sent, never rejects.
+export function optionalAuth(req: Request, _res: Response, next: NextFunction) {
+  const header = req.headers.authorization
+  if (header?.startsWith('Bearer ')) {
+    const user_id = verifyToken(header.slice(7))
+    if (user_id) req.user_id = user_id
+  }
+  next()
+}

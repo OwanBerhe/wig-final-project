@@ -43,7 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   async function register(data: RegisterData) {
-    await api('/users', { method: 'POST', body: JSON.stringify(data) })
+    await api('/auth/register', { method: 'POST', body: JSON.stringify(data) })
     await login(data.email, data.password)
   }
 

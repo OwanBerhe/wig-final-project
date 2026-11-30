@@ -81,7 +81,7 @@ async function summaries(
     ])
     .orderBy(
       sql`(select max(sent_at) from private_message where conversation_id = c.conversation_id)`,
-      sql`desc nulls last`
+      (ob) => ob.desc().nullsLast()
     )
     .orderBy('c.conversation_id', 'desc')
 
