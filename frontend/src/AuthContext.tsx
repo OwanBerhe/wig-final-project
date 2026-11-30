@@ -28,7 +28,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem(USER_KEY)
-    return saved ? JSON.parse(saved) : null
+    try {
+      return saved ? JSON.parse(saved) : null
+    } catch {
+      return null
+    }
   })
 
   async function login(email: string, password: string) {

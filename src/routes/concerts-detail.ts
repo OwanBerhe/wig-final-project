@@ -26,6 +26,7 @@ router.get('/:id', async (req, res) => {
         'concert.date',
         'concert.ticket_price',
         'venue.venue_id',
+        'venue.owner_id',
         'venue.name as venue_name',
         'venue.city as venue_city',
       ])

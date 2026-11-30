@@ -6,6 +6,7 @@ import artistsRouter from './routes/artists'
 import venuesRouter from './routes/venues'
 import usersRouter from './routes/users'
 import searchRouter from './routes/search'
+import geocodeRouter from './routes/geocode'
 import concertsRouter from './routes/concerts'
 import concertsDetailRouter from './routes/concerts-detail'
 
@@ -34,6 +35,7 @@ api.use('/artists', artistsRouter)
 api.use('/venues', venuesRouter)
 api.use('/users', usersRouter)
 api.use('/search', searchRouter)
+api.use('/geocode', geocodeRouter)
 api.use('/conversations', conversationsRouter)
 app.use('/api', api)
 

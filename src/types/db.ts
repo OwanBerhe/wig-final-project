@@ -1,4 +1,4 @@
-import type { ColumnType, Generated } from 'kysely'
+import type { ColumnType, Generated, GeneratedAlways } from 'kysely'
 
 // pg returns numeric as string
 type NumericDefault = ColumnType<string, number | string | undefined, number | string>
@@ -33,6 +33,7 @@ export interface ArtistTable {
   user_id: number
   name: string
   bio: string | null
+  search_vector: GeneratedAlways<string>
 }
 
 export interface VenueTable {
@@ -44,6 +45,7 @@ export interface VenueTable {
   open_to_talent: Generated<boolean>
   latitude: NumericNullable
   longitude: NumericNullable
+  search_vector: GeneratedAlways<string>
 }
 
 export interface ConcertTable {
@@ -52,6 +54,7 @@ export interface ConcertTable {
   title: string
   date: Date
   ticket_price: NumericDefault
+  search_vector: GeneratedAlways<string>
 }
 
 export interface ConcertArtistTable {

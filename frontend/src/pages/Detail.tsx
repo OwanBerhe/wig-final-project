@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../AuthContext'
 import { useChatSocket } from '../useChatSocket'
@@ -11,6 +11,8 @@ type Concert = {
   title: string
   date: string
   ticket_price: string
+  venue_id: number
+  owner_id: number
   venue_name: string
   venue_city: string
   artists: { artist_id: number; name: string }[]
@@ -45,6 +47,10 @@ type Post = {
 
 export default function Detail() {
   const { id } = useParams()
+  const { user } = useAuth()
+  const navigate = useNavigate()
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   // Tagged with the id it was loaded for, so changing the URL shows Loading again
   const [result, setResult] = useState<{ id?: string; concert?: Concert; error?: string }>({})
 
@@ -54,10 +60,25 @@ export default function Detail() {
       .catch((e: Error) => setResult({ id, error: e.message }))
   }, [id])
 
+  async function onDelete() {
+    if (!window.confirm('Delete this concert?')) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await api(`/concerts/${id}`, { method: 'DELETE' })
+      navigate('/concerts')
+    } catch (err) {
+      setDeleteError((err as Error).message)
+      setDeleting(false)
+    }
+  }
+
   if (result.id !== id) return <p>Loading...</p>
   if (result.error) return <p className="error">Error: {result.error}</p>
   const { concert } = result
-  if (!concert) return null
+  if (!concert) return <p>Concert not found.</p>
+
+  const isOwner = user?.user_id === concert.owner_id
 
   return (
     <div>
@@ -67,16 +88,31 @@ export default function Detail() {
           <strong>When:</strong> {new Date(concert.date).toLocaleString()}
         </p>
         <p>
-          <strong>Where:</strong> {concert.venue_name}, {concert.venue_city}
+          <strong>Where:</strong>{' '}
+          <Link to={`/venues/${concert.venue_id}`}>{concert.venue_name}</Link>, {concert.venue_city}
         </p>
         <p>
           <strong>Tickets:</strong> ${concert.ticket_price}
         </p>
         <p>
           <strong>Artists:</strong>{' '}
-          {concert.artists.length ? concert.artists.map((a) => a.name).join(', ') : 'TBA'}
+          {concert.artists.length ? concert.artists.map((a, i) => (
+              <span key={a.artist_id}>
+                {i > 0 && ', '}
+                <Link to={`/artists/${a.artist_id}`}>{a.name}</Link>
+              </span>
+            )) : 'TBA'}
         </p>
       </div>
+      {isOwner && (
+        <p>
+          <Link to={`/concerts/${concert.concert_id}/edit`}>Edit</Link>{' '}
+          <button type="button" onClick={onDelete} disabled={deleting}>
+            {deleting ? 'Deleting...' : 'Delete'}
+          </button>
+        </p>
+      )}
+      {deleteError && <p className="error">{deleteError}</p>}
 
       {/* key resets each section's state when navigating to another concert */}
       <SocialBar key={`s${concert.concert_id}`} concertId={concert.concert_id} />

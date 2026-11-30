@@ -75,6 +75,7 @@ export function announceConversation(conversation: ConversationSummary) {
 
 export function attachRealtime(server: Server) {
   const wss = new WebSocketServer({ server, path: '/ws' })
+  wss.on('error', (err) => console.error('websocket server error:', err.message))
   const alive = new WeakMap<WebSocket, boolean>()
 
   wss.on('connection', (socket, req) => {
@@ -94,6 +95,15 @@ export function attachRealtime(server: Server) {
     alive.set(socket, true)
 
     socket.on('pong', () => alive.set(socket, true))
+    // Without a listener, a malformed frame emits an unhandled 'error' and crashes the process
+    socket.on('error', (err) => console.error('socket error:', err.message))
+
+    function leaveConcert(concertId: number) {
+      joinedConcerts.delete(concertId)
+      const room = socketsByConcert.get(concertId)
+      room?.delete(socket)
+      if (room?.size === 0) socketsByConcert.delete(concertId)
+    }
 
     function leaveConcert(concertId: number) {
       joinedConcerts.delete(concertId)
@@ -108,6 +118,10 @@ export function attachRealtime(server: Server) {
         event = JSON.parse(raw.toString())
       } catch {
         return reply(socket, { type: 'error', error: 'Invalid JSON' })
+      }
+      // JSON.parse can return null, numbers or strings, which are not events
+      if (typeof event !== 'object' || event === null) {
+        return reply(socket, { type: 'error', error: 'Invalid message' })
       }
       const clientId =
         'client_id' in event && typeof event.client_id === 'string' ? event.client_id : undefined
