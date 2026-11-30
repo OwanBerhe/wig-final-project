@@ -37,7 +37,7 @@ function formatTime(iso: string) {
 
 export default function Chat() {
   const { token, user } = useAuth()
-  const myId = user?.id
+  const myId = user?.user_id
   const navigate = useNavigate()
   const params = useParams()
   const activeId = params.id ? Number(params.id) : null

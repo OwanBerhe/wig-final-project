@@ -18,7 +18,7 @@ router.use(requireAuth)
 // GET /api/conversations: the signed-in user's conversations, newest activity first
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    res.json(await listConversations(req.userId!))
+    res.json(await listConversations(req.user_id!))
   } catch (err) {
     next(err)
   }
@@ -29,7 +29,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
 router.post('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { user_ids, name } = req.body ?? {}
-    const me = req.userId!
+    const me = req.user_id!
     const others = Array.isArray(user_ids)
       ? [...new Set(user_ids.map(Number))].filter((id) => Number.isInteger(id) && id !== me)
       : []
@@ -60,7 +60,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
 // GET /api/conversations/:id
 router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const conversation = await getConversation(Number(req.params.id), req.userId!)
+    const conversation = await getConversation(Number(req.params.id), req.user_id!)
     if (!conversation) return res.status(404).json({ error: 'Conversation not found' })
     res.json(conversation)
   } catch (err) {
@@ -72,7 +72,7 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
 router.get('/:id/messages', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = Number(req.params.id)
-    if (!Number.isInteger(id) || !(await isMember(id, req.userId!))) {
+    if (!Number.isInteger(id) || !(await isMember(id, req.user_id!))) {
       return res.status(404).json({ error: 'Conversation not found' })
     }
 
@@ -93,14 +93,14 @@ router.get('/:id/messages', async (req: Request, res: Response, next: NextFuncti
 router.post('/:id/messages', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = Number(req.params.id)
-    if (!Number.isInteger(id) || !(await isMember(id, req.userId!))) {
+    if (!Number.isInteger(id) || !(await isMember(id, req.user_id!))) {
       return res.status(404).json({ error: 'Conversation not found' })
     }
 
     const cleaned = cleanBody(req.body?.body)
     if ('error' in cleaned) return res.status(400).json({ error: cleaned.error })
 
-    res.status(201).json(await postMessage(id, req.userId!, cleaned.body))
+    res.status(201).json(await postMessage(id, req.user_id!, cleaned.body))
   } catch (err) {
     next(err)
   }
