@@ -24,7 +24,6 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
             <Route path="/search" element={<Search />} />
-            <Route path="/items/:id" element={<Detail />} />
             <Route path="/concerts" element={<Concerts />} />
             <Route path="/concerts/new" element={<ConcertForm />} />
             <Route path="/concerts/:id" element={<Detail />} />

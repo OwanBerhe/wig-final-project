@@ -342,3 +342,24 @@ h2 .chat-status {
   flex-basis: 100%;
   margin: 0;
 }
+
+/* Checkbox list, e.g. picking a concert's artists */
+.checklist {
+  border: 1px solid #e3e3e3;
+  border-radius: 6px;
+  margin: 0 0 1rem;
+  padding: 0.5rem 1rem;
+}
+.checklist ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 200px;
+  overflow-y: auto;
+}
+.checklist label {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+  cursor: pointer;
+}

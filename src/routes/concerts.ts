@@ -19,30 +19,35 @@ function concertQuery() {
     ])
 }
 
+const MAX_ARTISTS = 50
+
+// Reads the optional artist_ids list from a request body.
+// Returns undefined when it wasn't sent, or an error message when it is invalid.
+async function parseArtistIds(raw: unknown): Promise<number[] | undefined | string> {
+  if (raw === undefined) return undefined
+  if (!Array.isArray(raw)) return 'artist_ids must be a list of artist ids'
+  const ids = [...new Set(raw.map(Number))]
+  if (ids.some((id) => !Number.isInteger(id) || id < 1)) {
+    return 'artist_ids must be a list of artist ids'
+  }
+  if (ids.length > MAX_ARTISTS) return `A concert can have at most ${MAX_ARTISTS} artists`
+  if (ids.length === 0) return ids
+
+  const found = await db
+    .selectFrom('artist')
+    .select('artist_id')
+    .where('artist_id', 'in', ids)
+    .execute()
+  if (found.length !== ids.length) return 'One or more artists do not exist'
+  return ids
+}
+
 router.get('/', async (_req, res) => {
   const concerts = await concertQuery().orderBy('concert.date', 'asc').execute()
   res.json(concerts)
 })
 
-router.get('/:id', async (req, res) => {
-  const id = Number(req.params.id)
-
-  if (!Number.isInteger(id) || id < 1) {
-    res.status(400).json({ error: 'Invalid concert id' })
-    return
-  }
-
-  const concert = await concertQuery()
-    .where('concert.concert_id', '=', id)
-    .executeTakeFirst()
-
-  if (!concert) {
-    res.status(404).json({ error: 'Concert not found' })
-    return
-  }
-
-  res.json(concert)
-})
+// GET /:id lives in concerts-detail.ts (it also returns the artists and venue owner)
 
 router.post('/', requireAuth, async (req, res) => {
   const venue_id = Number(req.body?.venue_id)
@@ -69,6 +74,11 @@ router.post('/', requireAuth, async (req, res) => {
     res.status(400).json({ error: 'ticket_price must be a number that is 0 or more' })
     return
   }
+  const artistIds = await parseArtistIds(req.body?.artist_ids)
+  if (typeof artistIds === 'string') {
+    res.status(400).json({ error: artistIds })
+    return
+  }
 
   const venue = await db
     .selectFrom('venue')
@@ -85,13 +95,23 @@ router.post('/', requireAuth, async (req, res) => {
     return
   }
 
-  const concert = await db
-    .insertInto('concert')
-    .values({ venue_id, title, date, ticket_price })
-    .returning(['concert_id', 'venue_id', 'title', 'date', 'ticket_price'])
-    .executeTakeFirstOrThrow()
+  const concert = await db.transaction().execute(async (trx) => {
+    const created = await trx
+      .insertInto('concert')
+      .values({ venue_id, title, date, ticket_price })
+      .returning(['concert_id', 'venue_id', 'title', 'date', 'ticket_price'])
+      .executeTakeFirstOrThrow()
 
-  res.status(201).json(concert)
+    if (artistIds?.length) {
+      await trx
+        .insertInto('concert_artist')
+        .values(artistIds.map((artist_id) => ({ concert_id: created.concert_id, artist_id })))
+        .execute()
+    }
+    return created
+  })
+
+  res.status(201).json({ ...concert, artist_ids: artistIds ?? [] })
 })
 
 router.put('/:id', requireAuth, async (req, res) => {
@@ -144,19 +164,45 @@ router.put('/:id', requireAuth, async (req, res) => {
     updates.ticket_price = ticket_price
   }
 
-  if (Object.keys(updates).length === 0) {
+  // When sent, artist_ids replaces the concert's whole lineup ([] clears it)
+  const artistIds = await parseArtistIds(req.body?.artist_ids)
+  if (typeof artistIds === 'string') {
+    res.status(400).json({ error: artistIds })
+    return
+  }
+
+  if (Object.keys(updates).length === 0 && artistIds === undefined) {
     res.status(400).json({ error: 'Nothing to update' })
     return
   }
 
-  const concert = await db
-    .updateTable('concert')
-    .set(updates)
-    .where('concert_id', '=', id)
-    .returning(['concert_id', 'venue_id', 'title', 'date', 'ticket_price'])
-    .executeTakeFirstOrThrow()
+  const concert = await db.transaction().execute(async (trx) => {
+    if (Object.keys(updates).length > 0) {
+      await trx.updateTable('concert').set(updates).where('concert_id', '=', id).execute()
+    }
+    if (artistIds !== undefined) {
+      await trx.deleteFrom('concert_artist').where('concert_id', '=', id).execute()
+      if (artistIds.length) {
+        await trx
+          .insertInto('concert_artist')
+          .values(artistIds.map((artist_id) => ({ concert_id: id, artist_id })))
+          .execute()
+      }
+    }
+    return trx
+      .selectFrom('concert')
+      .select(['concert_id', 'venue_id', 'title', 'date', 'ticket_price'])
+      .where('concert_id', '=', id)
+      .executeTakeFirstOrThrow()
+  })
 
-  res.json(concert)
+  const lineup = await db
+    .selectFrom('concert_artist')
+    .select('artist_id')
+    .where('concert_id', '=', id)
+    .execute()
+
+  res.json({ ...concert, artist_ids: lineup.map((a) => a.artist_id) })
 })
 
 router.delete('/:id', requireAuth, async (req, res) => {
