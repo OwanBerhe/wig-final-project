@@ -497,6 +497,26 @@ legend {
   border-color: var(--text);
   color: var(--on-accent);
 }
+.chip:disabled {
+  opacity: 0.6;
+}
+a.chip:hover {
+  text-decoration: none;
+}
+
+/* Like / dislike on posts, and the WIG? status picker */
+.reactions,
+.status-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+.reactions .chip,
+.status-picker .chip {
+  padding: 0.35rem 0.8rem;
+}
 
 /* Colour-blocked date */
 .date-block {

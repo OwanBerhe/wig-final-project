@@ -6,6 +6,8 @@ import { useAuth } from '../AuthContext'
 import { useChatSocket } from '../useChatSocket'
 import type { LiveMessage, ServerEvent } from '../useChatSocket'
 import { Avatar, Icon } from '../ui'
+import { Reactions } from '../Reactions'
+import type { ReactionSummary } from '../Reactions'
 import { friendlyWhen, price, stageClass, timeAgo } from '../format'
 
 type Concert = {
@@ -28,7 +30,20 @@ type Social = {
   has_ticket: boolean
   has_started: boolean
   can_rate: boolean
+  status_counts: Record<WigStatus, number>
+  my_status: WigStatus | null
+  live_chat_open: boolean
+  can_read_live_chat: boolean
+  can_live_chat: boolean
 }
+
+type WigStatus = 'going' | 'maybe' | 'not_going'
+
+const STATUS_OPTIONS: { value: WigStatus; label: string }[] = [
+  { value: 'going', label: 'Going' },
+  { value: 'maybe', label: 'Maybe' },
+  { value: 'not_going', label: 'Not going' },
+]
 
 type Comment = {
   comment_id: number
@@ -40,7 +55,7 @@ type Comment = {
   created_at: string
 }
 
-type Post = {
+type Post = ReactionSummary & {
   post_id: number
   author_id: number
   author_username: string
@@ -108,8 +123,7 @@ export default function Detail() {
       <div className="detail-layout">
         {/* key resets each section's state when navigating to another concert */}
         <div className="detail-main">
-          <SocialBar key={`s${concert.concert_id}`} concertId={concert.concert_id} />
-          <LiveChat key={`c${concert.concert_id}`} concertId={concert.concert_id} />
+          <ConcertActivity key={`s${concert.concert_id}`} concertId={concert.concert_id} />
           <Posts key={`p${concert.concert_id}`} concertId={concert.concert_id} />
         </div>
 
@@ -181,13 +195,14 @@ export default function Detail() {
   )
 }
 
-// ---------- Rating + ticket ----------
+// ---------- Rating, ticket, WIG? status and live chat ----------
 
-function SocialBar({ concertId }: { concertId: number }) {
+// Loads the concert's social summary once and shares it, so buying a ticket
+// unlocks the live chat straight away.
+function ConcertActivity({ concertId }: { concertId: number }) {
   const { token } = useAuth()
   const [social, setSocial] = useState<Social | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     api<Social>(`/concerts/${concertId}/social`)
@@ -195,11 +210,37 @@ function SocialBar({ concertId }: { concertId: number }) {
       .catch((e: Error) => setError(e.message))
   }, [concertId, token])
 
+  if (!social) return error ? <p className="error">{error}</p> : null
+  return (
+    <>
+      <SocialBar concertId={concertId} social={social} onChange={setSocial} />
+      {token && social.can_read_live_chat ? (
+        <LiveChat concertId={concertId} canSend={social.can_live_chat} hasStarted={social.has_started} />
+      ) : (
+        <LockedLiveChat signedIn={!!token} />
+      )}
+    </>
+  )
+}
+
+function SocialBar({
+  concertId,
+  social,
+  onChange,
+}: {
+  concertId: number
+  social: Social
+  onChange: (s: Social) => void
+}) {
+  const { token } = useAuth()
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
   async function act(method: string, path: string, body?: object) {
     setBusy(true)
     setError(null)
     try {
-      setSocial(
+      onChange(
         await api<Social>(`/concerts/${concertId}${path}`, {
           method,
           body: body ? JSON.stringify(body) : undefined,
@@ -212,7 +253,11 @@ function SocialBar({ concertId }: { concertId: number }) {
     }
   }
 
-  if (!social) return error ? <p className="error">{error}</p> : null
+  // Clicking your current status again clears it
+  function setStatus(value: WigStatus) {
+    if (social.my_status === value) act('DELETE', '/status')
+    else act('PUT', '/status', { status: value })
+  }
 
   // Why a signed-in user can't rate yet (ratings need a ticket and a show that has started)
   let rateHint: string | null = null
@@ -292,9 +337,32 @@ function SocialBar({ concertId }: { concertId: number }) {
           ))}
       </div>
 
+      <div>
+        <span className="eyebrow">WIG? status</span>
+        <p className="chat-muted">
+          {social.status_counts.going} going · {social.status_counts.maybe} maybe
+        </p>
+        {token && !social.has_started && (
+          <div className="status-picker" role="group" aria-label="Will you go?">
+            {STATUS_OPTIONS.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                className={`chip${social.my_status === o.value ? ' on' : ''}`}
+                aria-pressed={social.my_status === o.value}
+                onClick={() => setStatus(o.value)}
+                disabled={busy}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       {!token && (
         <p className="chat-muted">
-          <Link to="/login">Log in</Link> to rate or get a ticket.
+          <Link to="/login">Log in</Link> to rate, get a ticket or say if you're going.
         </p>
       )}
       {error && <p className="error">{error}</p>}
@@ -304,7 +372,36 @@ function SocialBar({ concertId }: { concertId: number }) {
 
 // ---------- Live chat ----------
 
-function LiveChat({ concertId }: { concertId: number }) {
+// Shown instead of the chat to people without a ticket (or not signed in)
+function LockedLiveChat({ signedIn }: { signedIn: boolean }) {
+  return (
+    <section>
+      <h2 className="section-title">Live chat</h2>
+      <div className="card">
+        <p className="chat-muted">
+          {signedIn ? (
+            'Live chat is for people with a ticket. Get one to join the conversation at the show.'
+          ) : (
+            <>
+              <Link to="/login">Log in</Link> and get a ticket to join the live chat.
+            </>
+          )}
+        </p>
+      </div>
+    </section>
+  )
+}
+
+// Ticket holders can always read; sending works from an hour before the show until it's over
+function LiveChat({
+  concertId,
+  canSend,
+  hasStarted,
+}: {
+  concertId: number
+  canSend: boolean
+  hasStarted: boolean
+}) {
   const { token, user } = useAuth()
   const [messages, setMessages] = useState<LiveMessage[] | null>(null)
   const [draft, setDraft] = useState('')
@@ -389,7 +486,13 @@ function LiveChat({ concertId }: { concertId: number }) {
           ))}
         </div>
         {error && <p className="error">{error}</p>}
-        {token ? (
+        {!canSend ? (
+          <p className="chat-muted">
+            {hasStarted
+              ? 'The show is over, so the live chat is closed.'
+              : 'Live chat opens an hour before the show.'}
+          </p>
+        ) : token ? (
           <form className="chat-compose" onSubmit={onSend}>
             <input
               value={draft}
@@ -530,6 +633,7 @@ function PostCard({
         </span>
       </div>
       <p className="post-body">{post.body}</p>
+      <Reactions postId={post.post_id} initial={post} />
 
       {post.comments.length > 0 && (
         <ul className="comments">

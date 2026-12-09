@@ -4,6 +4,8 @@ import { api } from '../api'
 import { useApi } from '../useApi'
 import { useAuth } from '../AuthContext'
 import { Avatar, EventRow, Icon } from '../ui'
+import { Reactions } from '../Reactions'
+import type { ReactionSummary } from '../Reactions'
 import { friendlyWhen, stageClass, timeAgo } from '../format'
 
 type Concert = {
@@ -20,7 +22,7 @@ type ConcertDetail = { artists: { artist_id: number; name: string }[] }
 
 type Social = { tickets_sold: number; has_ticket: boolean }
 
-type FeedPost = {
+type FeedPost = ReactionSummary & {
     post_id: number
     body: string
     created_at: string
@@ -317,6 +319,7 @@ function FeedCard({ post }: { post: FeedPost }) {
                     <Icon name="music" size={14} /> {post.concert_title}
                 </Link>
             </div>
+            <Reactions postId={post.post_id} initial={post} />
             <div className="post-stats">
                 <Link to={`/concerts/${post.concert_id}`} className="muted">
                     <span>

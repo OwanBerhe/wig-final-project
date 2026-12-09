@@ -1,4 +1,4 @@
-import { requireAuth } from '../middleware/auth'
+import { requireAuth, requireRole } from '../middleware/auth'
 import { Router } from 'express'
 import { db } from '../db'
 
@@ -81,7 +81,7 @@ router.get('/:id', async (req, res) => {
   }
 })
 
-router.post('/', requireAuth, async (req, res) => {
+router.post('/', requireAuth, requireRole('venue_owner'), async (req, res) => {
   const name = requiredText(req.body?.name, 100)
   const address = requiredText(req.body?.address, 255)
   const city = requiredText(req.body?.city, 100)

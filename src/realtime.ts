@@ -3,7 +3,7 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { verifyToken } from './middleware/auth'
 import { cleanBody, createMessage, getMemberIds, isMember } from './services/chat'
 import type { ChatMessage, ConversationSummary } from './services/chat'
-import { concertExists, createLiveMessage } from './services/liveChat'
+import { LIVE_CHAT_ERRORS, createLiveMessage, liveChatAccess } from './services/liveChat'
 import type { LiveMessage } from './services/liveChat'
 
 // Server -> client events
@@ -141,8 +141,13 @@ export function attachRealtime(server: Server) {
 
           case 'join_concert': {
             const concertId = Number(event.concert_id)
-            if (!Number.isInteger(concertId) || !(await concertExists(concertId))) {
+            if (!Number.isInteger(concertId)) {
               return reply(socket, { type: 'error', error: 'Concert not found' })
+            }
+            // Joining only receives messages, so a pass is enough (no time check)
+            const access = await liveChatAccess(concertId, userId, 'read')
+            if (access !== 'ok') {
+              return reply(socket, { type: 'error', error: LIVE_CHAT_ERRORS[access].error })
             }
             joinedConcerts.add(concertId)
             let room = socketsByConcert.get(concertId)
@@ -161,10 +166,13 @@ export function attachRealtime(server: Server) {
             if ('error' in cleaned) {
               return reply(socket, { type: 'error', error: cleaned.error, client_id: clientId })
             }
-            if (!Number.isInteger(concertId) || !(await concertExists(concertId))) {
+            const access = Number.isInteger(concertId)
+              ? await liveChatAccess(concertId, userId, 'send')
+              : 'not_found'
+            if (access !== 'ok') {
               return reply(socket, {
                 type: 'error',
-                error: 'Concert not found',
+                error: LIVE_CHAT_ERRORS[access].error,
                 client_id: clientId,
               })
             }
