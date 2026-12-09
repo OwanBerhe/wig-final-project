@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent, ReactNode } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { api, uploadFile } from '../api'
+import { AVATAR, BANNER, compressImage } from '../imageCompress'
 import { useAuth } from '../AuthContext'
 import type { User } from '../AuthContext'
 import PlaceLookup from '../PlaceLookup'
@@ -157,6 +158,11 @@ function AccountForm({ user, onDeleted }: { user: User; onDeleted: () => void })
         <Link to="/chat" className="button">
           <Icon name="message" /> Messages
         </Link>
+        {(user.role === 'venue_owner' || user.role === 'artist') && (
+          <Link to="/bookings" className="button">
+            <Icon name="calendar" /> Bookings
+          </Link>
+        )}
         {user.role === 'venue_owner' && (
           <>
             <Link to="/concerts/new" className="button">
@@ -206,7 +212,8 @@ function ImagePicker({
     setBusy(true)
     setError(null)
     try {
-      const uploaded = await uploadFile(file)
+      // Shrunk first: files are stored in the (size-limited) database
+      const uploaded = await uploadFile(await compressImage(file, kind === 'avatar' ? AVATAR : BANNER))
       if (uploaded.kind !== 'image') throw new Error('Pick an image file')
       await onPicked(uploaded.upload_id)
     } catch (err) {
@@ -241,7 +248,7 @@ function ImagePicker({
             Remove
           </button>
         )}
-        <span className="muted">PNG, JPEG, GIF or WebP, up to 3 MB.</span>
+        <span className="muted">PNG, JPEG or WebP. Large photos are shrunk automatically.</span>
       </div>
       {error && <p className="error">{error}</p>}
     </div>

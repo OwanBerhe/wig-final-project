@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api } from '../api'
+import { api, uploadFile } from '../api'
+import { POST_PHOTO, compressImage } from '../imageCompress'
 import { useAuth } from '../AuthContext'
 import { useChatSocket } from '../useChatSocket'
 import type { LiveMessage, ServerEvent } from '../useChatSocket'
@@ -35,6 +36,7 @@ type Social = {
   live_chat_open: boolean
   can_read_live_chat: boolean
   can_live_chat: boolean
+  can_add_photo: boolean
 }
 
 type WigStatus = 'going' | 'maybe' | 'not_going'
@@ -61,6 +63,7 @@ type Post = ReactionSummary & {
   author_username: string
   body: string
   created_at: string
+  image_url: string | null
   comments: Comment[]
 }
 
@@ -123,8 +126,11 @@ export default function Detail() {
       <div className="detail-layout">
         {/* key resets each section's state when navigating to another concert */}
         <div className="detail-main">
-          <ConcertActivity key={`s${concert.concert_id}`} concertId={concert.concert_id} />
-          <Posts key={`p${concert.concert_id}`} concertId={concert.concert_id} />
+          <ConcertActivity
+            key={`s${concert.concert_id}`}
+            concertId={concert.concert_id}
+            venueOwnerId={concert.owner_id}
+          />
         </div>
 
         <aside className="detail-side">
@@ -199,7 +205,7 @@ export default function Detail() {
 
 // Loads the concert's social summary once and shares it, so buying a ticket
 // unlocks the live chat straight away.
-function ConcertActivity({ concertId }: { concertId: number }) {
+function ConcertActivity({ concertId, venueOwnerId }: { concertId: number; venueOwnerId: number }) {
   const { token } = useAuth()
   const [social, setSocial] = useState<Social | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -219,6 +225,7 @@ function ConcertActivity({ concertId }: { concertId: number }) {
       ) : (
         <LockedLiveChat signedIn={!!token} />
       )}
+      <Posts concertId={concertId} canAddPhoto={social.can_add_photo} venueOwnerId={venueOwnerId} />
     </>
   )
 }
@@ -516,32 +523,68 @@ function LiveChat({
 
 // ---------- Posts + comments ----------
 
-function Posts({ concertId }: { concertId: number }) {
-  const { token } = useAuth()
+function Posts({
+  concertId,
+  canAddPhoto,
+  venueOwnerId,
+}: {
+  concertId: number
+  canAddPhoto: boolean
+  venueOwnerId: number
+}) {
+  const { token, user } = useAuth()
   const [posts, setPosts] = useState<Post[] | null>(null)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // The photo, already shrunk, plus a preview URL for it
+  const [photo, setPhoto] = useState<{ blob: Blob; preview: string } | null>(null)
+  const photoInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     api<Post[]>(`/concerts/${concertId}/posts`)
       .then(setPosts)
       .catch((e: Error) => setError(e.message))
-  }, [concertId])
+  }, [concertId, token])
+
+  // Free the preview's memory when it's replaced or the page closes
+  useEffect(() => {
+    return () => {
+      if (photo) URL.revokeObjectURL(photo.preview)
+    }
+  }, [photo])
+
+  async function onPickPhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setError(null)
+    setBusy(true)
+    try {
+      const blob = await compressImage(file, POST_PHOTO)
+      setPhoto({ blob, preview: URL.createObjectURL(blob) })
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function onPost(e: FormEvent) {
     e.preventDefault()
     const body = draft.trim()
-    if (!body) return
+    if (!body && !photo) return
     setBusy(true)
     setError(null)
     try {
+      const image = photo ? await uploadFile(photo.blob) : null
       const post = await api<Post>(`/concerts/${concertId}/posts`, {
         method: 'POST',
-        body: JSON.stringify({ body }),
+        body: JSON.stringify({ body, image_upload_id: image?.upload_id }),
       })
       setPosts((prev) => [post, ...(prev ?? [])])
       setDraft('')
+      setPhoto(null)
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -555,21 +598,52 @@ function Posts({ concertId }: { concertId: number }) {
     )
   }
 
+  function removePost(postId: number) {
+    setPosts((prev) => prev?.filter((p) => p.post_id !== postId) ?? prev)
+  }
+
   return (
     <section>
       <h2>From the crowd</h2>
       {token ? (
         <form className="post-form" onSubmit={onPost}>
+          {photo && (
+            <div className="post-photo-preview">
+              <img src={photo.preview} alt="Your photo" />
+              <button type="button" className="link-button" onClick={() => setPhoto(null)} disabled={busy}>
+                Remove photo
+              </button>
+            </div>
+          )}
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Was it good? Write a post"
+            placeholder={photo ? 'Add a caption (optional)' : 'Was it good? Write a post'}
             rows={3}
             maxLength={2000}
           />
-          <button type="submit" disabled={busy || !draft.trim()}>
-            Post
-          </button>
+          <div className="actions flush">
+            {canAddPhoto && (
+              <>
+                <input
+                  ref={photoInput}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  hidden
+                  onChange={onPickPhoto}
+                />
+                <button type="button" onClick={() => photoInput.current?.click()} disabled={busy}>
+                  <Icon name="upload" /> {photo ? 'Change photo' : 'Add photo'}
+                </button>
+              </>
+            )}
+            <button type="submit" disabled={busy || (!draft.trim() && !photo)}>
+              {busy ? 'Posting...' : 'Post'}
+            </button>
+          </div>
+          {!canAddPhoto && (
+            <p className="chat-muted">People with a ticket can add photos once the show starts.</p>
+          )}
         </form>
       ) : (
         <p className="chat-muted">
@@ -580,7 +654,14 @@ function Posts({ concertId }: { concertId: number }) {
       {posts === null && !error && <p>Loading...</p>}
       {posts?.length === 0 && <p className="chat-muted">No posts yet.</p>}
       {posts?.map((p) => (
-        <PostCard key={p.post_id} post={p} canComment={!!token} onComment={(c) => addComment(p.post_id, c)} />
+        <PostCard
+          key={p.post_id}
+          post={p}
+          canComment={!!token}
+          canDelete={!!user && (user.user_id === p.author_id || user.user_id === venueOwnerId)}
+          onComment={(c) => addComment(p.post_id, c)}
+          onDeleted={() => removePost(p.post_id)}
+        />
       ))}
     </section>
   )
@@ -589,17 +670,34 @@ function Posts({ concertId }: { concertId: number }) {
 function PostCard({
   post,
   canComment,
+  canDelete,
   onComment,
+  onDeleted,
 }: {
   post: Post
   canComment: boolean
+  canDelete: boolean
   onComment: (c: Comment) => void
+  onDeleted: () => void
 }) {
   const [draft, setDraft] = useState('')
   const [replyTo, setReplyTo] = useState<Comment | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const byId = new Map(post.comments.map((c) => [c.comment_id, c]))
+
+  async function onDelete() {
+    if (!window.confirm('Delete this post?')) return
+    setBusy(true)
+    setError(null)
+    try {
+      await api(`/posts/${post.post_id}`, { method: 'DELETE' })
+      onDeleted()
+    } catch (err) {
+      setError((err as Error).message)
+      setBusy(false)
+    }
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -631,9 +729,18 @@ function PostCard({
           <strong>{post.author_username}</strong>
           <span>{timeAgo(post.created_at)}</span>
         </span>
+        {canDelete && (
+          <button type="button" className="link-button post-delete" onClick={onDelete} disabled={busy}>
+            Delete
+          </button>
+        )}
       </div>
-      <p className="post-body">{post.body}</p>
+      {post.image_url && (
+        <img className="post-image" src={post.image_url} alt={post.body || `Photo by ${post.author_username}`} loading="lazy" />
+      )}
+      {post.body && <p className="post-body">{post.body}</p>}
       <Reactions postId={post.post_id} initial={post} />
+      {error && !canComment && <p className="error">{error}</p>}
 
       {post.comments.length > 0 && (
         <ul className="comments">

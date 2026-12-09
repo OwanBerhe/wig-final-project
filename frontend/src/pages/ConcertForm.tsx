@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
+import type { Booking } from '../BookingRequest'
 import { useApi } from '../useApi'
 import { useAuth } from '../AuthContext'
 
@@ -32,6 +33,10 @@ export default function ConcertForm() {
     const venues = useApi<Venue[]>('/venues')
     const artists = useApi<Artist[]>('/artists')
     const existing = useApi<Concert>(id ? `/concerts/${id}` : null)
+    // /concerts/new?booking=ID schedules an accepted booking
+    const [searchParams] = useSearchParams()
+    const bookingParam = !id ? searchParams.get('booking') : null
+    const booking = useApi<Booking>(bookingParam ? `/bookings/${bookingParam}` : null)
 
     if (!token) {
         return (
@@ -40,7 +45,15 @@ export default function ConcertForm() {
             </p>
         )
     }
-    if (venues.loading || artists.loading || existing.loading) return <p>Loading...</p>
+    if (venues.loading || artists.loading || existing.loading || booking.loading) return <p>Loading...</p>
+    if (booking.error) return <p className="error">Error: {booking.error}</p>
+    if (booking.data && !booking.data.can_create_concert) {
+        return (
+            <p className="error">
+                This booking can't be scheduled. <Link to="/bookings">Back to bookings</Link>
+            </p>
+        )
+    }
     if (venues.error) return <p className="error">Error: {venues.error}</p>
     if (artists.error) return <p className="error">Error: {artists.error}</p>
     if (id && existing.error) return <p className="error">Error: {existing.error}</p>
@@ -59,11 +72,12 @@ export default function ConcertForm() {
 
     return (
         <Fields
-            key={existing.data?.concert_id ?? 'new'}
+            key={existing.data?.concert_id ?? booking.data?.booking_id ?? 'new'}
             id={id}
             venues={myVenues}
             artists={artists.data ?? []}
             initial={existing.data}
+            booking={booking.data}
         />
     )
 }
@@ -73,19 +87,27 @@ function Fields({
     venues,
     artists,
     initial,
+    booking,
 }: {
     id?: string
     venues: Venue[]
     artists: Artist[]
     initial?: Concert
+    booking?: Booking
 }) {
     const navigate = useNavigate()
-    const [venueId, setVenueId] = useState(String(initial?.venue_id ?? venues[0]?.venue_id ?? ''))
-    const [title, setTitle] = useState(initial?.title ?? '')
-    const [date, setDate] = useState(initial ? toLocalInput(initial.date) : '')
+    const [venueId, setVenueId] = useState(
+        String(initial?.venue_id ?? booking?.venue_id ?? venues[0]?.venue_id ?? '')
+    )
+    const [title, setTitle] = useState(
+        initial?.title ?? (booking ? `${booking.artist_name} at ${booking.venue_name}` : '')
+    )
+    const [date, setDate] = useState(
+        initial ? toLocalInput(initial.date) : booking?.proposed_date ? toLocalInput(booking.proposed_date) : ''
+    )
     const [price, setPrice] = useState(initial?.ticket_price ?? '0')
     const [artistIds, setArtistIds] = useState<number[]>(
-        initial?.artists.map((a) => a.artist_id) ?? []
+        initial?.artists.map((a) => a.artist_id) ?? (booking ? [booking.artist_id] : [])
     )
     const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
@@ -116,6 +138,7 @@ function Fields({
                         date: isoDate,
                         ticket_price: price,
                         artist_ids: artistIds,
+                        booking_id: booking?.booking_id,
                     }),
                 })
                 navigate(`/concerts/${created.concert_id}`)
@@ -136,8 +159,14 @@ function Fields({
         <div className="form-page">
             <span className="eyebrow">Concert</span>
             <h1>{id ? 'Edit concert' : 'New concert'}</h1>
+            {booking && (
+                <p className="muted">
+                    Scheduling your booking with {booking.artist_name} at {booking.venue_name}
+                    {booking.pay_terms ? ` (pay: ${booking.pay_terms})` : ''}.
+                </p>
+            )}
             <form onSubmit={onSubmit}>
-                {!id && (
+                {!id && !booking && (
                     <p>
                         <label>
                             Venue{' '}

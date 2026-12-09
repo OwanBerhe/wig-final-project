@@ -1,3 +1,4 @@
+import { sql } from 'kysely'
 import { db } from '../db'
 import type { UploadKind } from '../types/db'
 
@@ -6,6 +7,68 @@ export const MAX_BYTES: Record<UploadKind, number> = {
   audio: 8 * 1024 * 1024, // short song clips
 }
 export const MAX_UPLOAD_BYTES = Math.max(MAX_BYTES.image, MAX_BYTES.audio)
+
+// ---------- Storage budget ----------
+// Files are stored in Postgres, and Render's free database holds 1 GB in
+// total (tables, indexes and all). These limits keep us well under that.
+
+const mb = (name: string, fallback: number) => (Number(process.env[name]) || fallback) * 1024 * 1024
+
+// Post photos are compressed in the browser first, so this is generous
+export const MAX_POST_IMAGE_BYTES = 600 * 1024
+// Everything one person can have stored (avatar, banner, clips, photos)
+export const USER_QUOTA_BYTES = mb('UPLOAD_USER_QUOTA_MB', 25)
+// New uploads are refused once the whole database reaches this size
+export const DATABASE_SIZE_LIMIT_BYTES = mb('DATABASE_SIZE_LIMIT_MB', 850)
+
+// Returns an error message when storing `size` more bytes for this user would
+// go over a limit, or null when it fits.
+export async function checkStorage(ownerId: number, size: number): Promise<string | null> {
+  const used = await db
+    .selectFrom('upload')
+    .select((eb) => eb.fn.coalesce(eb.fn.sum<string>('size_bytes'), eb.val('0')).as('total'))
+    .where('owner_id', '=', ownerId)
+    .executeTakeFirstOrThrow()
+  if (Number(used.total) + size > USER_QUOTA_BYTES) {
+    const usedMb = (Number(used.total) / 1024 / 1024).toFixed(1)
+    return `You've used ${usedMb} of your ${USER_QUOTA_BYTES / 1024 / 1024} MB of storage. Delete a photo or clip to make room.`
+  }
+
+  const { rows } = await sql<{ size: string }>`select pg_database_size(current_database()) as size`.execute(db)
+  if (Number(rows[0].size) + size > DATABASE_SIZE_LIMIT_BYTES) {
+    console.warn(`Upload refused: database is ${rows[0].size} bytes, limit ${DATABASE_SIZE_LIMIT_BYTES}`)
+    return 'Storage is full right now, so uploads are paused. Please try again later.'
+  }
+  return null
+}
+
+// SQL condition: true when nothing points at upload `u` any more
+function unusedUpload() {
+  return sql<boolean>`
+    not exists (select 1 from users where avatar_upload_id = u.upload_id or banner_upload_id = u.upload_id)
+    and not exists (select 1 from artist_track where upload_id = u.upload_id)
+    and not exists (select 1 from post where image_upload_id = u.upload_id)
+  `
+}
+
+// Deletes uploads nothing uses that are older than an hour: photos picked for
+// a post that was never sent, pictures from deleted posts or concerts, etc.
+// (The hour gives someone time to finish writing the post they uploaded for.)
+export async function sweepOrphanUploads() {
+  const result = await sql`
+    delete from upload u
+    where u.created_at < now() - interval '1 hour' and ${unusedUpload()}
+  `.execute(db)
+  const n = Number(result.numAffectedRows ?? 0)
+  if (n > 0) console.log(`Removed ${n} unused upload${n === 1 ? '' : 's'}`)
+}
+
+// Runs the sweep now and then every hour
+export function scheduleUploadSweep() {
+  const run = () => sweepOrphanUploads().catch((err) => console.error('upload sweep failed:', err))
+  run()
+  setInterval(run, 60 * 60_000).unref()
+}
 
 const ascii = (buf: Buffer, start: number, end: number) => buf.subarray(start, end).toString('latin1')
 
@@ -48,18 +111,8 @@ export async function ownsUpload(uploadId: number, ownerId: number, kind: Upload
   return !!row
 }
 
-// Deletes an upload nothing points at any more 
+// Deletes an upload nothing points at any more
 export async function deleteIfUnused(uploadId: number | null | undefined) {
   if (!uploadId) return
-  const inUse = await db
-    .selectFrom('users')
-    .select('user_id')
-    .where((eb) => eb.or([eb('avatar_upload_id', '=', uploadId), eb('banner_upload_id', '=', uploadId)]))
-    .executeTakeFirst()
-  const track = await db
-    .selectFrom('artist_track')
-    .select('track_id')
-    .where('upload_id', '=', uploadId)
-    .executeTakeFirst()
-  if (!inUse && !track) await db.deleteFrom('upload').where('upload_id', '=', uploadId).execute()
+  await sql`delete from upload u where u.upload_id = ${uploadId} and ${unusedUpload()}`.execute(db)
 }

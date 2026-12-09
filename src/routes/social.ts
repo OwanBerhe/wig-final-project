@@ -4,6 +4,7 @@ import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres'
 import { db } from '../db'
 import { optionalAuth, requireAuth } from '../middleware/auth'
 import { hasLiveChatPass, isLiveWindow } from '../services/liveChat'
+import { MAX_POST_IMAGE_BYTES, deleteIfUnused, uploadUrl } from '../services/uploads'
 import type { PostReactionType, WigStatusValue } from '../types/db'
 
 
@@ -121,6 +122,8 @@ async function socialSummary(concert: ConcertRef, userId: number | undefined) {
     live_chat_open: liveOpen,
     can_read_live_chat: hasChatPass,
     can_live_chat: hasChatPass && liveOpen,
+    // Photos on posts: same people, once the show has started
+    can_add_photo: hasChatPass && started,
   }
 }
 
@@ -307,10 +310,24 @@ async function reactionSummaries(postIds: number[], userId: number | undefined) 
   return result
 }
 
-// Adds likes, dislikes and my_reaction to each post
-async function withReactions<T extends { post_id: number }>(posts: T[], userId: number | undefined) {
+// Shapes posts for the client: adds likes, dislikes and my_reaction, and
+// turns the photo's upload id into its URL
+async function postsForClient<T extends { post_id: number; image_upload_id: number | null }>(
+  posts: T[],
+  userId: number | undefined
+) {
   const summaries = await reactionSummaries(posts.map((p) => p.post_id), userId)
-  return posts.map((p) => ({ ...p, ...summaries.get(p.post_id)! }))
+  return posts.map(({ image_upload_id, ...p }) => ({
+    ...p,
+    image_url: uploadUrl(image_upload_id),
+    ...summaries.get(p.post_id)!,
+  }))
+}
+
+// Photos can be added by people who were there (ticket holders, the venue
+// owner and the lineup), once the show has started
+async function canAddPhoto(concert: ConcertRef, userId: number) {
+  return hasStarted(concert) && (await hasLiveChatPass(concert.id, userId))
 }
 
 function postQuery() {
@@ -324,6 +341,7 @@ function postQuery() {
       'u.username as author_username',
       'p.body',
       'p.created_at',
+      'p.image_upload_id',
       jsonArrayFrom(
         eb
           .selectFrom('comment as c')
@@ -350,7 +368,7 @@ concertSocialRouter.get('/:id/posts', optionalAuth, async (req, res, next) => {
     if (concert === null) return
     const id = concert.id
     const posts = await postQuery().where('p.concert_id', '=', id).orderBy('p.post_id', 'desc').execute()
-    res.json(await withReactions(posts, req.user_id))
+    res.json(await postsForClient(posts, req.user_id))
   } catch (err) {
     next(err)
   }
@@ -362,19 +380,92 @@ concertSocialRouter.post('/:id/posts', requireAuth, async (req, res, next) => {
     const concert = await concertParam(req, res)
     if (concert === null) return
     const id = concert.id
-    const body = cleanText(req.body?.body)
-    if (!body) {
+    const me = req.user_id!
+
+    // Optional photo; the post body becomes its caption
+    let imageId: number | null = null
+    if (req.body?.image_upload_id != null) {
+      imageId = Number(req.body.image_upload_id)
+      if (!(await canAddPhoto(concert, me))) {
+        res.status(403).json({ error: 'Photos can be added by people who were at the show, once it starts' })
+        return
+      }
+      const image = Number.isInteger(imageId)
+        ? await db
+            .selectFrom('upload')
+            .select('size_bytes')
+            .where('upload_id', '=', imageId)
+            .where('owner_id', '=', me)
+            .where('kind', '=', 'image')
+            .executeTakeFirst()
+        : undefined
+      if (!image) {
+        res.status(400).json({ error: 'That photo is no longer available. Please choose it again.' })
+        return
+      }
+      if (image.size_bytes > MAX_POST_IMAGE_BYTES) {
+        res.status(413).json({ error: `Post photos must be ${MAX_POST_IMAGE_BYTES / 1024} KB or smaller` })
+        return
+      }
+    }
+
+    // Text is required, unless there's a photo (then the caption is optional)
+    const raw = typeof req.body?.body === 'string' ? req.body.body.trim() : ''
+    const body = imageId !== null && raw === '' ? '' : cleanText(raw)
+    if (body === null) {
       res.status(400).json({ error: `Post must be 1 to ${MAX_TEXT} characters` })
       return
     }
-    const { post_id } = await db
-      .insertInto('post')
-      .values({ concert_id: id, author_id: req.user_id!, body })
-      .returning('post_id')
-      .executeTakeFirstOrThrow()
+
+    let post_id: number
+    try {
+      ;({ post_id } = await db
+        .insertInto('post')
+        .values({ concert_id: id, author_id: me, body, image_upload_id: imageId })
+        .returning('post_id')
+        .executeTakeFirstOrThrow())
+    } catch (err) {
+      if ((err as { code?: string }).code === '23505') {
+        res.status(409).json({ error: 'That photo is already on another post' })
+        return
+      }
+      throw err
+    }
     const post = await postQuery().where('p.post_id', '=', post_id).executeTakeFirstOrThrow()
-    const [withCounts] = await withReactions([post], req.user_id)
-    res.status(201).json(withCounts)
+    const [shaped] = await postsForClient([post], me)
+    res.status(201).json(shaped)
+  } catch (err) {
+    next(err)
+  }
+})
+
+// DELETE /api/posts/:id  The author can delete their post, and the venue owner
+// can remove posts from their concert's page. Its photo is deleted with it.
+postsRouter.delete('/:id', requireAuth, async (req, res, next) => {
+  try {
+    const postId = Number(req.params.id)
+    if (!Number.isInteger(postId) || postId < 1) {
+      res.status(400).json({ error: 'Invalid post id' })
+      return
+    }
+    const post = await db
+      .selectFrom('post as p')
+      .innerJoin('concert as c', 'c.concert_id', 'p.concert_id')
+      .innerJoin('venue as v', 'v.venue_id', 'c.venue_id')
+      .select(['p.post_id', 'p.author_id', 'p.image_upload_id', 'v.owner_id'])
+      .where('p.post_id', '=', postId)
+      .executeTakeFirst()
+    if (!post) {
+      res.status(404).json({ error: 'Post not found' })
+      return
+    }
+    if (post.author_id !== req.user_id && post.owner_id !== req.user_id) {
+      res.status(403).json({ error: 'You can only delete your own posts' })
+      return
+    }
+    await db.deleteFrom('post').where('post_id', '=', postId).execute()
+    await deleteIfUnused(post.image_upload_id)
+    res.json({ success: true })
   } catch (err) {
     next(err)
   }
@@ -393,6 +484,7 @@ postsRouter.get('/', optionalAuth, async (req, res, next) => {
         'p.post_id',
         'p.body',
         'p.created_at',
+        'p.image_upload_id',
         'p.author_id',
         'u.username as author_username',
         'c.concert_id',
@@ -435,7 +527,7 @@ postsRouter.get('/', optionalAuth, async (req, res, next) => {
       .execute()
 
     res.json(
-      await withReactions(
+      await postsForClient(
         rows.map((r) => ({
           ...r,
           comment_count: Number(r.comment_count ?? 0),

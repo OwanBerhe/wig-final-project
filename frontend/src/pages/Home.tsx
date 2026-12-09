@@ -25,6 +25,7 @@ type Social = { tickets_sold: number; has_ticket: boolean }
 type FeedPost = ReactionSummary & {
     post_id: number
     body: string
+    image_url: string | null
     created_at: string
     author_username: string
     concert_id: number
@@ -313,7 +314,15 @@ function FeedCard({ post }: { post: FeedPost }) {
                     </span>
                 </span>
             </div>
-            <p className="post-body">{post.body}</p>
+            {post.image_url && (
+                <img
+                    className="post-image"
+                    src={post.image_url}
+                    alt={post.body || `Photo by ${post.author_username}`}
+                    loading="lazy"
+                />
+            )}
+            {post.body && <p className="post-body">{post.body}</p>}
             <div className={`post-art ${stageClass(post.concert_id)}`}>
                 <Link to={`/concerts/${post.concert_id}`} className="tag">
                     <Icon name="music" size={14} /> {post.concert_title}

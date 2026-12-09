@@ -4,6 +4,7 @@ import { api } from '../api'
 import { useApi } from '../useApi'
 import { useAuth } from '../AuthContext'
 import { EventRow, Icon } from '../ui'
+import { BookingRequestForm } from '../BookingRequest'
 import { price, stageClass } from '../format'
 
 type Venue = {
@@ -99,6 +100,16 @@ export default function VenueDetail() {
               )}
             </ul>
           </div>
+          {user?.role === 'artist' && !isOwner && (
+            <div className="card">
+              <span className="eyebrow">Play here</span>
+              {venue.open_to_talent ? (
+                <BookingRequestForm venues={[venue]} submitLabel="Ask to play here" />
+              ) : (
+                <p className="muted">This venue isn't taking requests from artists right now.</p>
+              )}
+            </div>
+          )}
           {isOwner && (
             <div className="card">
               <span className="eyebrow">You run this venue</span>

@@ -74,10 +74,33 @@ router.post('/', requireAuth, async (req, res) => {
     res.status(400).json({ error: 'ticket_price must be a number that is 0 or more' })
     return
   }
-  const artistIds = await parseArtistIds(req.body?.artist_ids)
+  let artistIds = await parseArtistIds(req.body?.artist_ids)
   if (typeof artistIds === 'string') {
     res.status(400).json({ error: artistIds })
     return
+  }
+
+  // Optional: the accepted booking this concert comes from. Its artist is
+  // added to the lineup and the booking is linked to the new concert.
+  let bookingId: number | null = null
+  if (req.body?.booking_id !== undefined && req.body?.booking_id !== null) {
+    bookingId = Number(req.body.booking_id)
+    const booking = Number.isInteger(bookingId)
+      ? await db
+          .selectFrom('booking')
+          .select(['venue_id', 'artist_id', 'status', 'concert_id'])
+          .where('booking_id', '=', bookingId)
+          .executeTakeFirst()
+      : undefined
+    if (!booking || booking.venue_id !== venue_id) {
+      res.status(400).json({ error: 'booking_id must be a booking for this venue' })
+      return
+    }
+    if (booking.status !== 'accepted' || booking.concert_id !== null) {
+      res.status(409).json({ error: 'Only an accepted booking without a concert can be scheduled' })
+      return
+    }
+    if (!artistIds?.includes(booking.artist_id)) artistIds = [...(artistIds ?? []), booking.artist_id]
   }
 
   const venue = await db
@@ -95,23 +118,45 @@ router.post('/', requireAuth, async (req, res) => {
     return
   }
 
-  const concert = await db.transaction().execute(async (trx) => {
-    const created = await trx
-      .insertInto('concert')
-      .values({ venue_id, title, date, ticket_price })
-      .returning(['concert_id', 'venue_id', 'title', 'date', 'ticket_price'])
-      .executeTakeFirstOrThrow()
+  const lineup = artistIds ?? []
+  // Thrown inside the transaction to roll it back (returning would commit)
+  const alreadyScheduled = new Error('booking already scheduled')
+  let concert
+  try {
+    concert = await db.transaction().execute(async (trx) => {
+      const created = await trx
+        .insertInto('concert')
+        .values({ venue_id, title, date, ticket_price })
+        .returning(['concert_id', 'venue_id', 'title', 'date', 'ticket_price'])
+        .executeTakeFirstOrThrow()
 
-    if (artistIds?.length) {
-      await trx
-        .insertInto('concert_artist')
-        .values(artistIds.map((artist_id) => ({ concert_id: created.concert_id, artist_id })))
-        .execute()
-    }
-    return created
-  })
+      if (lineup.length) {
+        await trx
+          .insertInto('concert_artist')
+          .values(lineup.map((artist_id) => ({ concert_id: created.concert_id, artist_id })))
+          .execute()
+      }
 
-  res.status(201).json({ ...concert, artist_ids: artistIds ?? [] })
+      if (bookingId !== null) {
+        // Re-checked here so two tabs can't schedule the same booking twice
+        const linked = await trx
+          .updateTable('booking')
+          .set({ concert_id: created.concert_id, updated_at: new Date() })
+          .where('booking_id', '=', bookingId)
+          .where('status', '=', 'accepted')
+          .where('concert_id', 'is', null)
+          .executeTakeFirst()
+        if (Number(linked.numUpdatedRows) === 0) throw alreadyScheduled
+      }
+      return created
+    })
+  } catch (err) {
+    if (err !== alreadyScheduled) throw err
+    res.status(409).json({ error: 'This booking was just scheduled. Refresh and try again.' })
+    return
+  }
+
+  res.status(201).json({ ...concert, artist_ids: lineup })
 })
 
 router.put('/:id', requireAuth, async (req, res) => {
