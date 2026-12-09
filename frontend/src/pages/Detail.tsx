@@ -5,6 +5,8 @@ import { api } from '../api'
 import { useAuth } from '../AuthContext'
 import { useChatSocket } from '../useChatSocket'
 import type { LiveMessage, ServerEvent } from '../useChatSocket'
+import { Avatar, Icon } from '../ui'
+import { friendlyWhen, price, stageClass, timeAgo } from '../format'
 
 type Concert = {
   concert_id: number
@@ -24,6 +26,8 @@ type Social = {
   my_rating: number | null
   tickets_sold: number
   has_ticket: boolean
+  has_started: boolean
+  can_rate: boolean
 }
 
 type Comment = {
@@ -73,7 +77,7 @@ export default function Detail() {
     }
   }
 
-  if (result.id !== id) return <p>Loading...</p>
+  if (result.id !== id) return <p className="muted">Loading...</p>
   if (result.error) return <p className="error">Error: {result.error}</p>
   const { concert } = result
   if (!concert) return <p>Concert not found.</p>
@@ -82,42 +86,97 @@ export default function Detail() {
 
   return (
     <div>
-      <h1>{concert.title}</h1>
-      <div className="card">
-        <p>
-          <strong>When:</strong> {new Date(concert.date).toLocaleString()}
-        </p>
-        <p>
-          <strong>Where:</strong>{' '}
-          <Link to={`/venues/${concert.venue_id}`}>{concert.venue_name}</Link>, {concert.venue_city}
-        </p>
-        <p>
-          <strong>Tickets:</strong> ${concert.ticket_price}
-        </p>
-        <p>
-          <strong>Artists:</strong>{' '}
-          {concert.artists.length ? concert.artists.map((a, i) => (
-              <span key={a.artist_id}>
-                {i > 0 && ', '}
-                <Link to={`/artists/${a.artist_id}`}>{a.name}</Link>
-              </span>
-            )) : 'TBA'}
-        </p>
-      </div>
-      {isOwner && (
-        <p>
-          <Link to={`/concerts/${concert.concert_id}/edit`}>Edit</Link>{' '}
-          <button type="button" onClick={onDelete} disabled={deleting}>
-            {deleting ? 'Deleting...' : 'Delete'}
-          </button>
-        </p>
-      )}
-      {deleteError && <p className="error">{deleteError}</p>}
+      <section className={`detail-hero ${stageClass(concert.concert_id)}`}>
+        <span className="eyebrow lime">{concert.venue_name} presents</span>
+        <h1>{concert.title}</h1>
+        <div className="meta-row">
+          <span>
+            <Icon name="calendar" size={16} /> {friendlyWhen(concert.date)}
+          </span>
+          <span>
+            <Icon name="pin" size={16} />
+            <span>
+              <Link to={`/venues/${concert.venue_id}`}>{concert.venue_name}</Link>, {concert.venue_city}
+            </span>
+          </span>
+          <span>
+            <Icon name="ticket" size={16} /> {price(concert.ticket_price)}
+          </span>
+        </div>
+      </section>
 
-      {/* key resets each section's state when navigating to another concert */}
-      <SocialBar key={`s${concert.concert_id}`} concertId={concert.concert_id} />
-      <LiveChat key={`c${concert.concert_id}`} concertId={concert.concert_id} />
-      <Posts key={`p${concert.concert_id}`} concertId={concert.concert_id} />
+      <div className="detail-layout">
+        {/* key resets each section's state when navigating to another concert */}
+        <div className="detail-main">
+          <SocialBar key={`s${concert.concert_id}`} concertId={concert.concert_id} />
+          <LiveChat key={`c${concert.concert_id}`} concertId={concert.concert_id} />
+          <Posts key={`p${concert.concert_id}`} concertId={concert.concert_id} />
+        </div>
+
+        <aside className="detail-side">
+          <div className="card">
+            <span className="eyebrow">Lineup</span>
+            {concert.artists.length ? (
+              <ul className="people">
+                {concert.artists.map((a) => (
+                  <li key={a.artist_id}>
+                    <Avatar name={a.name} />
+                    <span className="who">
+                      <Link to={`/artists/${a.artist_id}`}>{a.name}</Link>
+                      <span>Artist</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">Lineup to be announced.</p>
+            )}
+          </div>
+
+          <div className="card">
+            <span className="eyebrow">The details</span>
+            <ul className="facts">
+              <li>
+                <span>Date</span>
+                <span>{new Date(concert.date).toLocaleDateString(undefined, { dateStyle: 'medium' })}</span>
+              </li>
+              <li>
+                <span>Doors</span>
+                <span>{new Date(concert.date).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+              </li>
+              <li>
+                <span>Venue</span>
+                <span>
+                  <Link to={`/venues/${concert.venue_id}`}>{concert.venue_name}</Link>
+                </span>
+              </li>
+              <li>
+                <span>City</span>
+                <span>{concert.venue_city}</span>
+              </li>
+              <li>
+                <span>Tickets</span>
+                <span>{price(concert.ticket_price)}</span>
+              </li>
+            </ul>
+          </div>
+
+          {isOwner && (
+            <div className="card">
+              <span className="eyebrow">You run this show</span>
+              <div className="actions flush">
+                <Link to={`/concerts/${concert.concert_id}/edit`} className="button">
+                  Edit
+                </Link>
+                <button type="button" className="danger" onClick={onDelete} disabled={deleting}>
+                  {deleting ? 'Deleting...' : 'Delete'}
+                </button>
+              </div>
+              {deleteError && <p className="error">{deleteError}</p>}
+            </div>
+          )}
+        </aside>
+      </div>
     </div>
   )
 }
@@ -155,14 +214,36 @@ function SocialBar({ concertId }: { concertId: number }) {
 
   if (!social) return error ? <p className="error">{error}</p> : null
 
+  // Why a signed-in user can't rate yet (ratings need a ticket and a show that has started)
+  let rateHint: string | null = null
+  if (!social.can_rate) {
+    if (!social.has_started) {
+      rateHint = social.has_ticket
+        ? 'You can rate this show once it starts.'
+        : 'Get a ticket to rate this show once it starts.'
+    } else {
+      rateHint = 'Only people who had a ticket can rate this show.'
+    }
+  }
+
   return (
     <div className="card social-bar">
       <div>
-        <strong>Rating:</strong>{' '}
-        {social.rating_average === null
-          ? 'No ratings yet'
-          : `${social.rating_average} / 5 (${social.rating_count} ${social.rating_count === 1 ? 'rating' : 'ratings'})`}
-        {token && (
+        <span className="eyebrow">Was it good?</span>
+        {social.rating_average === null ? (
+          <p className="muted">No ratings yet.</p>
+        ) : (
+          <div className="big-score">
+            <Icon name="star" className="star-icon" size={24} />
+            <strong>{social.rating_average}</strong>
+            <span>
+              / 5 · {social.rating_count} verified{' '}
+              {social.rating_count === 1 ? 'attendee' : 'attendees'}
+            </span>
+          </div>
+        )}
+        {token && rateHint && <p className="chat-muted">{rateHint}</p>}
+        {token && social.can_rate && (
           <div className="stars" role="group" aria-label="Your rating">
             {[1, 2, 3, 4, 5].map((n) => (
               <button
@@ -187,8 +268,14 @@ function SocialBar({ concertId }: { concertId: number }) {
       </div>
 
       <div>
-        <strong>Tickets:</strong> {social.tickets_sold} going
+        <span className="eyebrow">{social.has_started ? 'The crowd' : 'Tickets'}</span>
+        <div className="big-score">
+          <strong>{social.tickets_sold}</strong>
+          <span>{social.has_started ? 'attended' : 'going'}</span>
+        </div>
+        {token && social.has_started && social.has_ticket && <p>You were there.</p>}
         {token &&
+          !social.has_started &&
           (social.has_ticket ? (
             <p>
               You have a ticket.{' '}
@@ -198,8 +285,8 @@ function SocialBar({ concertId }: { concertId: number }) {
             </p>
           ) : (
             <p>
-              <button type="button" onClick={() => act('POST', '/ticket')} disabled={busy}>
-                Get ticket
+              <button type="button" className="button primary" onClick={() => act('POST', '/ticket')} disabled={busy}>
+                I'm in <Icon name="plus" size={16} />
               </button>
             </p>
           ))}
@@ -284,7 +371,7 @@ function LiveChat({ concertId }: { concertId: number }) {
 
   return (
     <section>
-      <h2>
+      <h2 className="section-title">
         Live chat{' '}
         {token && <small className={`chat-status ${status}`}>{status === 'open' ? 'Live' : status === 'connecting' ? 'Connecting...' : 'Offline'}</small>}
       </h2>
@@ -367,7 +454,7 @@ function Posts({ concertId }: { concertId: number }) {
 
   return (
     <section>
-      <h2>Posts</h2>
+      <h2>From the crowd</h2>
       {token ? (
         <form className="post-form" onSubmit={onPost}>
           <textarea
@@ -435,9 +522,13 @@ function PostCard({
 
   return (
     <article className="card post">
-      <p className="post-meta">
-        <strong>{post.author_username}</strong> <small>{new Date(post.created_at).toLocaleString()}</small>
-      </p>
+      <div className="post-head">
+        <Avatar name={post.author_username} />
+        <span className="who">
+          <strong>{post.author_username}</strong>
+          <span>{timeAgo(post.created_at)}</span>
+        </span>
+      </div>
       <p className="post-body">{post.body}</p>
 
       {post.comments.length > 0 && (
