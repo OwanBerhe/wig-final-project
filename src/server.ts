@@ -20,6 +20,10 @@ import { attachRealtime } from './realtime'
 const app = express()
 const PORT = Number(process.env.PORT) || 3000
 
+// Render (and most hosts) put a proxy in front of the app. Trusting one hop
+// makes req.ip the visitor's address, so rate limits apply per person
+// instead of to everyone at once.
+app.set('trust proxy', 1)
 app.use(cors())
 app.use(express.json())
 

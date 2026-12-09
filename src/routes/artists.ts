@@ -1,4 +1,4 @@
-import { requireAuth } from '../middleware/auth'
+import { requireAuth, requireRole } from '../middleware/auth'
 import { Router } from 'express'
 import type { Request, Response } from 'express'
 import { db } from '../db'
@@ -264,7 +264,7 @@ router.get('/:id', async (req, res, next) => {
 })
 
 // POST /api/artists { name, bio?, genre?, act_type?, links? }
-router.post('/', requireAuth, async (req, res) => {
+router.post('/', requireAuth, requireRole('artist'), async (req, res) => {
   const parsed = parseArtistBody(req.body ?? {}, true)
   if (typeof parsed === 'string') {
     res.status(400).json({ error: parsed })

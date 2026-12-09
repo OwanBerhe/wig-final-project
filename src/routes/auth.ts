@@ -3,9 +3,13 @@ import type { Request, Response, NextFunction } from 'express'
 import bcrypt from 'bcryptjs'
 import { db } from '../db'
 import { signToken } from '../middleware/auth'
+import { rateLimit } from '../middleware/rateLimit'
 import type { UserRole } from '../types/db'
 
 const router = Router()
+
+// Slows down password guessing and mass sign-ups: 10 tries per IP every 15 minutes
+router.use(rateLimit({ windowMs: 15 * 60_000, max: 10 }))
 
 const ROLES: UserRole[] = ['concert_goer', 'artist', 'venue_owner']
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/

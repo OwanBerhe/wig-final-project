@@ -3,6 +3,8 @@ import type { Request, Response, NextFunction } from 'express'
 import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres'
 import { db } from '../db'
 import { optionalAuth, requireAuth } from '../middleware/auth'
+import { hasLiveChatPass, isLiveWindow } from '../services/liveChat'
+import type { PostReactionType, WigStatusValue } from '../types/db'
 
 
 export const concertSocialRouter = Router()
@@ -70,8 +72,19 @@ async function socialSummary(concert: ConcertRef, userId: number | undefined) {
     .where('concert_id', '=', concertId)
     .executeTakeFirstOrThrow()
 
+  const statusRows = await db
+    .selectFrom('wig_status')
+    .select((eb) => ['status', eb.fn.countAll<string>().as('count')])
+    .where('concert_id', '=', concertId)
+    .groupBy('status')
+    .execute()
+  const statusCounts: Record<WigStatusValue, number> = { going: 0, maybe: 0, not_going: 0 }
+  for (const row of statusRows) statusCounts[row.status] = Number(row.count)
+
   let myRating: number | null = null
+  let myStatus: WigStatusValue | null = null
   let hasTicket = false
+  let hasChatPass = false
   if (userId) {
     const mine = await db
       .selectFrom('rating')
@@ -80,10 +93,19 @@ async function socialSummary(concert: ConcertRef, userId: number | undefined) {
       .where('user_id', '=', userId)
       .executeTakeFirst()
     myRating = mine?.stars ?? null
+    const status = await db
+      .selectFrom('wig_status')
+      .select('status')
+      .where('concert_id', '=', concertId)
+      .where('user_id', '=', userId)
+      .executeTakeFirst()
+    myStatus = status?.status ?? null
     hasTicket = await userHasTicket(concertId, userId)
+    hasChatPass = await hasLiveChatPass(concertId, userId)
   }
 
   const started = hasStarted(concert)
+  const liveOpen = isLiveWindow(concert.date)
   return {
     rating_average: rating.average === null ? null : Math.round(Number(rating.average) * 10) / 10,
     rating_count: Number(rating.count),
@@ -92,6 +114,13 @@ async function socialSummary(concert: ConcertRef, userId: number | undefined) {
     has_ticket: hasTicket,
     has_started: started,
     can_rate: hasTicket && started,
+    // WIG? status: who says they're going, maybe, or not going
+    status_counts: statusCounts,
+    my_status: myStatus,
+    // Live chat: open around show time, readable with a ticket (or as owner/performer)
+    live_chat_open: liveOpen,
+    can_read_live_chat: hasChatPass,
+    can_live_chat: hasChatPass && liveOpen,
   }
 }
 
@@ -201,6 +230,89 @@ concertSocialRouter.delete('/:id/ticket', requireAuth, async (req, res, next) =>
   }
 })
 
+const WIG_STATUSES: WigStatusValue[] = ['going', 'maybe', 'not_going']
+
+// PUT /api/concerts/:id/status { status: going | maybe | not_going }
+// The WIG? status. One per user; sending again changes it. Locked once the show starts.
+concertSocialRouter.put('/:id/status', requireAuth, async (req, res, next) => {
+  try {
+    const concert = await concertParam(req, res)
+    if (concert === null) return
+    const status = req.body?.status as WigStatusValue
+    if (!WIG_STATUSES.includes(status)) {
+      res.status(400).json({ error: `status must be one of: ${WIG_STATUSES.join(', ')}` })
+      return
+    }
+    if (hasStarted(concert)) {
+      res.status(409).json({ error: 'This show has already started' })
+      return
+    }
+    await db
+      .insertInto('wig_status')
+      .values({ user_id: req.user_id!, concert_id: concert.id, status })
+      .onConflict((oc) => oc.columns(['user_id', 'concert_id']).doUpdateSet({ status }))
+      .execute()
+    res.json(await socialSummary(concert, req.user_id))
+  } catch (err) {
+    next(err)
+  }
+})
+
+// DELETE /api/concerts/:id/status
+concertSocialRouter.delete('/:id/status', requireAuth, async (req, res, next) => {
+  try {
+    const concert = await concertParam(req, res)
+    if (concert === null) return
+    await db
+      .deleteFrom('wig_status')
+      .where('concert_id', '=', concert.id)
+      .where('user_id', '=', req.user_id!)
+      .execute()
+    res.json(await socialSummary(concert, req.user_id))
+  } catch (err) {
+    next(err)
+  }
+})
+
+// ---------- Post reactions (like / dislike) ----------
+
+type ReactionSummary = { likes: number; dislikes: number; my_reaction: PostReactionType | null }
+
+async function reactionSummaries(postIds: number[], userId: number | undefined) {
+  const result = new Map<number, ReactionSummary>()
+  for (const id of postIds) result.set(id, { likes: 0, dislikes: 0, my_reaction: null })
+  if (postIds.length === 0) return result
+
+  const counts = await db
+    .selectFrom('post_reaction')
+    .select((eb) => ['post_id', 'type', eb.fn.countAll<string>().as('count')])
+    .where('post_id', 'in', postIds)
+    .groupBy(['post_id', 'type'])
+    .execute()
+  for (const row of counts) {
+    const summary = result.get(row.post_id)!
+    if (row.type === 'like') summary.likes = Number(row.count)
+    else summary.dislikes = Number(row.count)
+  }
+
+  if (userId) {
+    const mine = await db
+      .selectFrom('post_reaction')
+      .select(['post_id', 'type'])
+      .where('post_id', 'in', postIds)
+      .where('user_id', '=', userId)
+      .execute()
+    for (const row of mine) result.get(row.post_id)!.my_reaction = row.type
+  }
+  return result
+}
+
+// Adds likes, dislikes and my_reaction to each post
+async function withReactions<T extends { post_id: number }>(posts: T[], userId: number | undefined) {
+  const summaries = await reactionSummaries(posts.map((p) => p.post_id), userId)
+  return posts.map((p) => ({ ...p, ...summaries.get(p.post_id)! }))
+}
+
 function postQuery() {
   return db
     .selectFrom('post as p')
@@ -232,12 +344,13 @@ function postQuery() {
 }
 
 // GET /api/concerts/:id/posts: newest first, each with its comments oldest first
-concertSocialRouter.get('/:id/posts', async (req, res, next) => {
+concertSocialRouter.get('/:id/posts', optionalAuth, async (req, res, next) => {
   try {
     const concert = await concertParam(req, res)
     if (concert === null) return
     const id = concert.id
-    res.json(await postQuery().where('p.concert_id', '=', id).orderBy('p.post_id', 'desc').execute())
+    const posts = await postQuery().where('p.concert_id', '=', id).orderBy('p.post_id', 'desc').execute()
+    res.json(await withReactions(posts, req.user_id))
   } catch (err) {
     next(err)
   }
@@ -259,14 +372,16 @@ concertSocialRouter.post('/:id/posts', requireAuth, async (req, res, next) => {
       .values({ concert_id: id, author_id: req.user_id!, body })
       .returning('post_id')
       .executeTakeFirstOrThrow()
-    res.status(201).json(await postQuery().where('p.post_id', '=', post_id).executeTakeFirstOrThrow())
+    const post = await postQuery().where('p.post_id', '=', post_id).executeTakeFirstOrThrow()
+    const [withCounts] = await withReactions([post], req.user_id)
+    res.status(201).json(withCounts)
   } catch (err) {
     next(err)
   }
 })
 
 // GET /api/posts?limit=20: the newest posts across all concerts, for the home feed.
-postsRouter.get('/', async (req, res, next) => {
+postsRouter.get('/', optionalAuth, async (req, res, next) => {
   try {
     const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50)
     const rows = await db
@@ -320,14 +435,75 @@ postsRouter.get('/', async (req, res, next) => {
       .execute()
 
     res.json(
-      rows.map((r) => ({
-        ...r,
-        comment_count: Number(r.comment_count ?? 0),
-        rating_average:
-          r.rating_average === null ? null : Math.round(Number(r.rating_average) * 10) / 10,
-        rating_count: Number(r.rating_count ?? 0),
-      }))
+      await withReactions(
+        rows.map((r) => ({
+          ...r,
+          comment_count: Number(r.comment_count ?? 0),
+          rating_average:
+            r.rating_average === null ? null : Math.round(Number(r.rating_average) * 10) / 10,
+          rating_count: Number(r.rating_count ?? 0),
+        })),
+        req.user_id
+      )
     )
+  } catch (err) {
+    next(err)
+  }
+})
+
+async function postExists(postId: number) {
+  const post = await db.selectFrom('post').select('post_id').where('post_id', '=', postId).executeTakeFirst()
+  return !!post
+}
+
+// PUT /api/posts/:id/reaction { type: like | dislike }. One per user; sending again switches it.
+postsRouter.put('/:id/reaction', requireAuth, async (req, res, next) => {
+  try {
+    const postId = Number(req.params.id)
+    if (!Number.isInteger(postId) || postId < 1) {
+      res.status(400).json({ error: 'Invalid post id' })
+      return
+    }
+    const type = req.body?.type as PostReactionType
+    if (type !== 'like' && type !== 'dislike') {
+      res.status(400).json({ error: 'type must be like or dislike' })
+      return
+    }
+    if (!(await postExists(postId))) {
+      res.status(404).json({ error: 'Post not found' })
+      return
+    }
+    await db
+      .insertInto('post_reaction')
+      .values({ user_id: req.user_id!, post_id: postId, type })
+      .onConflict((oc) => oc.columns(['user_id', 'post_id']).doUpdateSet({ type }))
+      .execute()
+    const summary = (await reactionSummaries([postId], req.user_id)).get(postId)!
+    res.json({ post_id: postId, ...summary })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// DELETE /api/posts/:id/reaction
+postsRouter.delete('/:id/reaction', requireAuth, async (req, res, next) => {
+  try {
+    const postId = Number(req.params.id)
+    if (!Number.isInteger(postId) || postId < 1) {
+      res.status(400).json({ error: 'Invalid post id' })
+      return
+    }
+    if (!(await postExists(postId))) {
+      res.status(404).json({ error: 'Post not found' })
+      return
+    }
+    await db
+      .deleteFrom('post_reaction')
+      .where('post_id', '=', postId)
+      .where('user_id', '=', req.user_id!)
+      .execute()
+    const summary = (await reactionSummaries([postId], req.user_id)).get(postId)!
+    res.json({ post_id: postId, ...summary })
   } catch (err) {
     next(err)
   }

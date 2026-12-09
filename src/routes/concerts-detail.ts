@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { db } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { cleanBody } from '../services/chat'
-import { concertExists, listLiveMessages } from '../services/liveChat'
+import { LIVE_CHAT_ERRORS, listLiveMessages, liveChatAccess } from '../services/liveChat'
 import { postLiveMessage } from '../realtime'
 
 // Kept separate from the main concerts router so we don't edit the same file.
@@ -52,8 +52,9 @@ router.get('/:id', async (req, res) => {
   }
 })
 
-// Live chat for a concert, oldest first (latest 100). Public, so anyone can read it.
-router.get('/:id/messages', async (req, res) => {
+// Live chat for a concert, oldest first (latest 100). Only for people with a
+// pass (ticket holders, the venue owner and the lineup), per the PRD.
+router.get('/:id/messages', requireAuth, async (req, res) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id)) {
     res.status(400).json({ error: 'Invalid concert id' })
@@ -61,6 +62,12 @@ router.get('/:id/messages', async (req, res) => {
   }
 
   try {
+    const access = await liveChatAccess(id, req.user_id!, 'read')
+    if (access !== 'ok') {
+      const { status, error } = LIVE_CHAT_ERRORS[access]
+      res.status(status).json({ error })
+      return
+    }
     res.json(await listLiveMessages(id))
   } catch (err) {
     console.error(err)
@@ -78,13 +85,15 @@ router.post('/:id/messages', requireAuth, async (req, res) => {
   }
 
   try {
-    if (!(await concertExists(id))) {
-      res.status(404).json({ error: 'Concert not found' })
-      return
-    }
     const cleaned = cleanBody(req.body?.body)
     if ('error' in cleaned) {
       res.status(400).json({ error: cleaned.error })
+      return
+    }
+    const access = await liveChatAccess(id, req.user_id!, 'send')
+    if (access !== 'ok') {
+      const { status, error } = LIVE_CHAT_ERRORS[access]
+      res.status(status).json({ error })
       return
     }
     res.status(201).json(await postLiveMessage(id, req.user_id!, cleaned.body))
