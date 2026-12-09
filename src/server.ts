@@ -13,6 +13,7 @@ import concertsDetailRouter from './routes/concerts-detail'
 
 import authRouter from './routes/auth'
 import conversationsRouter from './routes/conversations'
+import uploadsRouter from './routes/uploads'
 import { concertSocialRouter, postsRouter } from './routes/social'
 import { attachRealtime } from './realtime'
 
@@ -38,6 +39,7 @@ api.use('/users', usersRouter)
 api.use('/search', searchRouter)
 api.use('/geocode', geocodeRouter)
 api.use('/conversations', conversationsRouter)
+api.use('/uploads', uploadsRouter)
 app.use('/api', api)
 
 // In production the built React app is served by this same server, so the
@@ -49,9 +51,16 @@ app.get(/^\/(?!api|ws).*/, (_req, res) => {
 })
 
 // Catch-all error handler: always returns JSON
-app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+// Body-parser errors (bad JSON, file too large) carry a 4xx status: pass it on.
+app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+  if (err.status && err.status >= 400 && err.status < 500) {
+    res.status(err.status).json({
+      error: err.status === 413 ? 'That file is too large' : err.message || 'Bad request',
+    })
+    return
+  }
   console.error(err)
-  res.status(500).json({ error: err.message || 'Server error' })
+  res.status(500).json({ error: 'Server error' })
 })
 
 const server = app.listen(PORT, () => {

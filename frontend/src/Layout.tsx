@@ -15,7 +15,7 @@ export default function Layout() {
   const { token, user } = useAuth()
   const { pathname } = useLocation()
 
-  // Mobile tabs: "Community" is messages when signed in, artists otherwise.
+  // Mobile tabs. "Community" is messages when signed in, artists otherwise.
   const tabs: { to: string; label: string; icon: IconName; end?: boolean }[] = [
     { to: '/', label: 'Home', icon: 'home', end: true },
     { to: '/search', label: 'Explore', icon: 'compass' },
@@ -23,7 +23,9 @@ export default function Layout() {
     token
       ? { to: '/chat', label: 'Community', icon: 'users' }
       : { to: '/artists', label: 'Community', icon: 'users' },
-    token ? { to: '/me', label: 'Profile', icon: 'user' } : { to: '/login', label: 'Log in', icon: 'user' },
+    user
+      ? { to: `/users/${user.user_id}`, label: 'Profile', icon: 'user' }
+      : { to: '/login', label: 'Log in', icon: 'user' },
   ]
 
   const showFab =
@@ -50,8 +52,8 @@ export default function Layout() {
               <Icon name="search" size={20} />
             </Link>
             {user ? (
-              <Link to="/me" className="user-chip">
-                <Avatar name={user.username} size="sm" />
+              <Link to={`/users/${user.user_id}`} className="user-chip">
+                <Avatar name={user.username} size="sm" src={user.avatar_url} />
                 <span className="user-name">{user.username}</span>
               </Link>
             ) : (

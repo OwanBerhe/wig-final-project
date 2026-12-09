@@ -1,4 +1,4 @@
-// Formatting helpers (dates, prices, initials, artwork)
+// Formatting helpers shared by pages (dates, prices, initials, artwork)
 
 export function initials(name: string) {
   const parts = name.trim().split(/[\s._-]+/).filter(Boolean)
@@ -50,3 +50,41 @@ const STAGE_VARIANTS = ['', 'alt', 'orange-tint', 'lime-tint'] as const
 export function stageClass(id: number) {
   return `stage ${STAGE_VARIANTS[id % STAGE_VARIANTS.length]}`.trim()
 }
+
+// Music platforms and sites an artist can link to (must match the API's list)
+export const LINK_PLATFORMS = [
+  { id: 'spotify', label: 'Spotify' },
+  { id: 'apple_music', label: 'Apple Music' },
+  { id: 'bandcamp', label: 'Bandcamp' },
+  { id: 'soundcloud', label: 'SoundCloud' },
+  { id: 'youtube', label: 'YouTube' },
+  { id: 'instagram', label: 'Instagram' },
+  { id: 'tiktok', label: 'TikTok' },
+  { id: 'website', label: 'Website' },
+] as const
+
+export function platformLabel(id: string) {
+  return LINK_PLATFORMS.find((p) => p.id === id)?.label ?? 'Link'
+}
+
+// Suggestions for the genre box; artists can type anything
+export const GENRE_SUGGESTIONS = [
+  'Indie rock',
+  'Dream pop',
+  'Hip-hop',
+  'R&B',
+  'Jazz',
+  'Folk',
+  'Singer-songwriter',
+  'Electronic',
+  'House',
+  'Techno',
+  'Punk',
+  'Metal',
+  'Country',
+  'Soul',
+  'Pop',
+  'Latin',
+  'Blues',
+  'Classical',
+]
