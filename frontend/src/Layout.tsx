@@ -46,6 +46,7 @@ export default function Layout() {
             <NavLink to="/artists">Artists</NavLink>
             <NavLink to="/venues">Venues</NavLink>
             {token && <NavLink to="/chat">Messages</NavLink>}
+            {(user?.role === 'artist' || user?.role === 'venue_owner') && <NavLink to="/bookings">Bookings</NavLink>}
           </nav>
           <div className="topnav-right">
             <Link to="/search" className="icon-link" aria-label="Search">

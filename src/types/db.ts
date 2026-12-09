@@ -14,6 +14,8 @@ export type PostReactionType = 'like' | 'dislike'
 export type MediaType = 'photo' | 'video'
 export type UploadKind = 'image' | 'audio'
 export type ActType = 'solo' | 'band'
+export type BookingStatus = 'pending' | 'accepted' | 'declined' | 'cancelled'
+export type BookingSide = 'artist' | 'venue'
 
 export interface UsersTable {
   user_id: Generated<number>
@@ -101,9 +103,13 @@ export interface BookingTable {
   venue_id: number
   artist_id: number
   concert_id: number | null
-  status: Generated<string>
+  status: Generated<BookingStatus>
   pay_terms: string | null
   created_at: Generated<Date>
+  initiated_by: Generated<BookingSide>
+  proposed_date: Date | null
+  message: string | null
+  updated_at: Generated<Date>
 }
 
 export interface TicketTable {
@@ -132,6 +138,7 @@ export interface PostTable {
   concert_id: number
   body: string
   created_at: Generated<Date>
+  image_upload_id: number | null
 }
 
 export interface CommentTable {

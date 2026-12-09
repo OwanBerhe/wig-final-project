@@ -2,7 +2,7 @@ import express, { Router } from 'express'
 import { db } from '../db'
 import { requireAuth } from '../middleware/auth'
 import { rateLimit } from '../middleware/rateLimit'
-import { MAX_BYTES, MAX_UPLOAD_BYTES, sniff, uploadUrl } from '../services/uploads'
+import { MAX_BYTES, MAX_UPLOAD_BYTES, checkStorage, sniff, uploadUrl } from '../services/uploads'
 
 const router = Router()
 
@@ -27,6 +27,11 @@ router.post(
       if (data.length > MAX_BYTES[type.kind]) {
         const mb = MAX_BYTES[type.kind] / 1024 / 1024
         res.status(413).json({ error: `${type.kind === 'image' ? 'Images' : 'Audio clips'} must be ${mb} MB or smaller` })
+        return
+      }
+      const overLimit = await checkStorage(req.user_id!, data.length)
+      if (overLimit) {
+        res.status(507).json({ error: overLimit })
         return
       }
 

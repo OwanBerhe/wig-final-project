@@ -5,6 +5,7 @@ import { useApi } from '../useApi'
 import { useAuth } from '../AuthContext'
 import { platformLabel } from '../format'
 import { Avatar, EventRow, Icon, ProfileBanner } from '../ui'
+import { BookingRequestForm } from '../BookingRequest'
 
 type Concert = {
     concert_id: number
@@ -169,6 +170,9 @@ export default function ArtistDetail() {
                 </div>
 
                 <aside className="detail-side">
+                    {user?.role === 'venue_owner' && !isOwner && (
+                        <InviteArtist artistId={artist.artist_id} ownerId={user.user_id} />
+                    )}
                     {artist.links.length > 0 && (
                         <div className="card">
                             <span className="eyebrow">Listen &amp; follow</span>
@@ -207,6 +211,28 @@ export default function ArtistDetail() {
                     </div>
                 </aside>
             </div>
+        </div>
+    )
+}
+
+// Venue owners invite this artist to play at one of their venues
+function InviteArtist({ artistId, ownerId }: { artistId: number; ownerId: number }) {
+    const venues = useApi<{ venue_id: number; owner_id: number; name: string }[]>('/venues')
+    const mine = (venues.data ?? []).filter((v) => v.owner_id === ownerId)
+
+    return (
+        <div className="card">
+            <span className="eyebrow">Book this artist</span>
+            {venues.loading && <p className="muted">Loading...</p>}
+            {venues.error && <p className="error">{venues.error}</p>}
+            {venues.data && mine.length === 0 && (
+                <p className="muted">
+                    <Link to="/venues/new">Add a venue</Link> to invite artists to play.
+                </p>
+            )}
+            {mine.length > 0 && (
+                <BookingRequestForm venues={mine} artistId={artistId} submitLabel="Invite to play" />
+            )}
         </div>
     )
 }

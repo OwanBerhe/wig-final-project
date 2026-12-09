@@ -15,6 +15,7 @@ import ArtistForm from './pages/ArtistForm'
 import VenueForm from './pages/VenueForm'
 import Account from './pages/Account'
 import UserProfile from './pages/UserProfile'
+import Bookings from './pages/Bookings'
 import { AuthProvider } from './AuthContext'
 
 export default function App() {
@@ -40,6 +41,7 @@ export default function App() {
             <Route path="/venues/:id/edit" element={<VenueForm />} />
             <Route path="/me" element={<Account />} />
             <Route path="/users/:id" element={<UserProfile />} />
+            <Route path="/bookings" element={<Bookings />} />
             <Route path="/chat" element={<Chat />} />
             <Route path="/chat/:id" element={<Chat />} />
           </Route>

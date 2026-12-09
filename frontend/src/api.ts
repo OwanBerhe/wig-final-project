@@ -33,7 +33,7 @@ export type Uploaded = { upload_id: number; url: string; kind: 'image' | 'audio'
 
 // Sends a file's raw bytes to /api/uploads. The server checks what the file
 // really is, so the Content-Type here is only a hint.
-export async function uploadFile(file: File): Promise<Uploaded> {
+export async function uploadFile(file: Blob): Promise<Uploaded> {
   const token = localStorage.getItem(TOKEN_KEY)
   const res = await fetch('/api/uploads', {
     method: 'POST',

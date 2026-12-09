@@ -2,7 +2,6 @@ import path from 'path'
 import express from 'express'
 import type { Request, Response, NextFunction } from 'express'
 import cors from 'cors'
-// import listingsRouter from './routes/listings'
 import artistsRouter from './routes/artists'
 import venuesRouter from './routes/venues'
 import usersRouter from './routes/users'
@@ -14,8 +13,10 @@ import concertsDetailRouter from './routes/concerts-detail'
 import authRouter from './routes/auth'
 import conversationsRouter from './routes/conversations'
 import uploadsRouter from './routes/uploads'
+import bookingsRouter from './routes/bookings'
 import { concertSocialRouter, postsRouter } from './routes/social'
 import { attachRealtime } from './realtime'
+import { scheduleUploadSweep } from './services/uploads'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 3000
@@ -44,6 +45,7 @@ api.use('/search', searchRouter)
 api.use('/geocode', geocodeRouter)
 api.use('/conversations', conversationsRouter)
 api.use('/uploads', uploadsRouter)
+api.use('/bookings', bookingsRouter)
 app.use('/api', api)
 
 // In production the built React app is served by this same server, so the
@@ -73,3 +75,6 @@ const server = app.listen(PORT, () => {
 
 // Live chat: WebSocket server at ws://localhost:PORT/ws
 attachRealtime(server)
+
+// Clean up uploads nothing uses any more (keeps the 1 GB database in check)
+scheduleUploadSweep()

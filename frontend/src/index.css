@@ -504,6 +504,60 @@ a.chip:hover {
   text-decoration: none;
 }
 
+/* Photos on posts */
+.post-image {
+  display: block;
+  width: 100%;
+  max-height: 32rem;
+  object-fit: cover;
+  border-radius: 12px;
+  margin: 0.75rem 0;
+}
+.post-photo-preview {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+}
+.post-photo-preview img {
+  max-width: 100%;
+  max-height: 16rem;
+  border-radius: 12px;
+}
+.post-delete {
+  margin-left: auto;
+}
+
+/* Bookings */
+.booking-card {
+  margin-bottom: 1rem;
+}
+.booking-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.booking-message {
+  font-style: italic;
+  margin: 0.75rem 0;
+}
+.booking-accepted {
+  color: var(--lime);
+}
+.booking-declined,
+.booking-cancelled {
+  opacity: 0.6;
+}
+.booking-form {
+  display: grid;
+  gap: 0.75rem;
+}
+.booking-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
 /* Like / dislike on posts, and the WIG? status picker */
 .reactions,
 .status-picker {
