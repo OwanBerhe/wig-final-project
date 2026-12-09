@@ -1,8 +1,18 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, TOKEN_KEY } from './api'
 
-type User = { user_id: number; email: string; username: string; role: string }
+export type User = {
+  user_id: number
+  email: string
+  username: string
+  role: string
+  location?: string | null
+  bio?: string | null
+  show_history?: boolean
+  avatar_url?: string | null
+  banner_url?: string | null
+}
 
 type RegisterData = {
   email: string
@@ -17,15 +27,15 @@ type AuthValue = {
   login: (email: string, password: string) => Promise<void>
   register: (data: RegisterData) => Promise<void>
   logout: () => void
+  // Call after changing your profile so the nav avatar etc. update
+  setProfile: (user: User) => void
 }
 
 const AuthContext = createContext<AuthValue | null>(null)
 const USER_KEY = 'user'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(
-    localStorage.getItem(TOKEN_KEY)
-  )
+  const [token, setToken] = useState<string | null>(localStorage.getItem(TOKEN_KEY))
   const [user, setUser] = useState<User | null>(() => {
     const saved = localStorage.getItem(USER_KEY)
     try {
@@ -35,15 +45,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   })
 
+  const setProfile = useCallback((next: User) => {
+    localStorage.setItem(USER_KEY, JSON.stringify(next))
+    setUser(next)
+  }, [])
+
+  const logout = useCallback(() => {
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(USER_KEY)
+    setToken(null)
+    setUser(null)
+  }, [])
+
+  // On load, refresh the saved profile. A token for a deleted account or an
+  // expired token signs you out.
+  useEffect(() => {
+    if (!token) return
+    api<User>('/users/me')
+      .then(setProfile)
+      .catch((e: Error) => {
+        if (/token|not found/i.test(e.message)) logout()
+      })
+  }, [token, setProfile, logout])
+
   async function login(email: string, password: string) {
     const data = await api<{ token: string; user: User }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     })
     localStorage.setItem(TOKEN_KEY, data.token)
-    localStorage.setItem(USER_KEY, JSON.stringify(data.user))
+    setProfile(data.user)
     setToken(data.token)
-    setUser(data.user)
   }
 
   async function register(data: RegisterData) {
@@ -51,15 +83,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await login(data.email, data.password)
   }
 
-  function logout() {
-    localStorage.removeItem(TOKEN_KEY)
-    localStorage.removeItem(USER_KEY)
-    setToken(null)
-    setUser(null)
-  }
-
   return (
-    <AuthContext.Provider value={{ user, token, login, register, logout }}>
+    <AuthContext.Provider value={{ user, token, login, register, logout, setProfile }}>
       {children}
     </AuthContext.Provider>
   )
