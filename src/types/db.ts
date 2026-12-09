@@ -12,6 +12,8 @@ export type UserRole = 'concert_goer' | 'artist' | 'venue_owner'
 export type WigStatusValue = 'going' | 'not_going' | 'maybe'
 export type PostReactionType = 'like' | 'dislike'
 export type MediaType = 'photo' | 'video'
+export type UploadKind = 'image' | 'audio'
+export type ActType = 'solo' | 'band'
 
 export interface UsersTable {
   user_id: Generated<number>
@@ -20,6 +22,10 @@ export interface UsersTable {
   password_hash: string
   username: string
   location: string | null
+  bio: string | null
+  avatar_upload_id: number | null
+  banner_upload_id: number | null
+  show_history: Generated<boolean>
 }
 
 export interface ConversationTable {
@@ -33,7 +39,35 @@ export interface ArtistTable {
   user_id: number
   name: string
   bio: string | null
+  genre: string | null
+  act_type: ActType | null
   search_vector: GeneratedAlways<string>
+}
+
+export interface ArtistLinkTable {
+  link_id: Generated<number>
+  artist_id: number
+  platform: string
+  url: string
+  position: Generated<number>
+}
+
+export interface ArtistTrackTable {
+  track_id: Generated<number>
+  artist_id: number
+  upload_id: number
+  title: string
+  created_at: Generated<Date>
+}
+
+export interface UploadTable {
+  upload_id: Generated<number>
+  owner_id: number
+  kind: UploadKind
+  mime_type: string
+  size_bytes: number
+  data: Buffer
+  created_at: Generated<Date>
 }
 
 export interface VenueTable {
@@ -149,6 +183,9 @@ export interface Database {
   users: UsersTable
   conversation: ConversationTable
   artist: ArtistTable
+  artist_link: ArtistLinkTable
+  artist_track: ArtistTrackTable
+  upload: UploadTable
   venue: VenueTable
   concert: ConcertTable
   concert_artist: ConcertArtistTable
