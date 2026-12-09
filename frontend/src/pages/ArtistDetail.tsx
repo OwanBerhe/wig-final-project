@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useApi } from '../useApi'
 import { useAuth } from '../AuthContext'
+import { Avatar, EventRow } from '../ui'
 
 type Artist = {
   artist_id: number
@@ -39,7 +40,7 @@ export default function ArtistDetail() {
     }
   }
 
-  if (loading) return <p>Loading...</p>
+  if (loading) return <p className="muted">Loading...</p>
   if (error) return <p className="error">Error: {error}</p>
   if (!artist) return <p>Artist not found.</p>
 
@@ -47,32 +48,41 @@ export default function ArtistDetail() {
 
   return (
     <div>
-      <h1>{artist.name}</h1>
+      <div className="profile-head">
+        <Avatar name={artist.name} size="lg" />
+        <div>
+          <span className="eyebrow lime">Artist</span>
+          <h1>{artist.name}</h1>
+          <p>{artist.concerts.length} {artist.concerts.length === 1 ? 'show' : 'shows'} on Was It Good?</p>
+        </div>
+      </div>
       <div className="card">
+        <span className="eyebrow">About</span>
         <p>{artist.bio || 'No bio yet.'}</p>
       </div>
       {isOwner && (
-        <p>
-          <Link to={`/artists/${artist.artist_id}/edit`}>Edit</Link>{' '}
-          <button type="button" onClick={onDelete} disabled={deleting}>
+        <div className="actions">
+          <Link to={`/artists/${artist.artist_id}/edit`} className="button">
+            Edit profile
+          </Link>
+          <button type="button" className="danger" onClick={onDelete} disabled={deleting}>
             {deleting ? 'Deleting...' : 'Delete'}
           </button>
-        </p>
+        </div>
       )}
       {deleteError && <p className="error">{deleteError}</p>}
 
-      <h2>Concerts</h2>
-      {artist.concerts.length === 0 && <p>No concerts yet.</p>}
-      {artist.concerts.map((c) => (
-        <div className="card" key={c.concert_id}>
-          <h3>
-            <Link to={`/concerts/${c.concert_id}`}>{c.title}</Link>
-          </h3>
-          <p>
-            {new Date(c.date).toLocaleString()} · {c.venue_name}, {c.venue_city}
-          </p>
-        </div>
-      ))}
+      <div className="section-rule">
+        <span className="eyebrow">Shows</span>
+      </div>
+      {artist.concerts.length === 0 && <div className="empty">No concerts yet.</div>}
+      <ul className="event-list boxed">
+        {artist.concerts.map((c, i) => (
+          <li key={c.concert_id}>
+            <EventRow concert={c} index={i} />
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

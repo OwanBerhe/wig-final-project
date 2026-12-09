@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useApi } from '../useApi'
 import { useAuth } from '../AuthContext'
+import { EventRow, Icon } from '../ui'
+import { price, stageClass } from '../format'
 
 type Venue = {
   venue_id: number
@@ -37,7 +39,7 @@ export default function VenueDetail() {
     }
   }
 
-  if (loading) return <p>Loading...</p>
+  if (loading) return <p className="muted">Loading...</p>
   if (error) return <p className="error">Error: {error}</p>
   if (!venue) return <p>Venue not found.</p>
 
@@ -45,42 +47,77 @@ export default function VenueDetail() {
 
   return (
     <div>
-      <h1>{venue.name}</h1>
-      <div className="card">
-        <p>
-          <strong>Address:</strong> {venue.address}, {venue.city}
-        </p>
-        <p>
-          <strong>Open to talent:</strong> {venue.open_to_talent ? 'Yes' : 'No'}
-        </p>
-        {venue.latitude !== null && venue.longitude !== null && (
-          <p>
-            <strong>Coordinates:</strong> {venue.latitude}, {venue.longitude}
-          </p>
-        )}
-      </div>
-      {isOwner && (
-        <p>
-          <Link to={`/venues/${venue.venue_id}/edit`}>Edit</Link>{' '}
-          <button type="button" onClick={onDelete} disabled={deleting}>
-            {deleting ? 'Deleting...' : 'Delete'}
-          </button>
-        </p>
-      )}
-      {deleteError && <p className="error">{deleteError}</p>}
-
-      <h2>Concerts</h2>
-      {venue.concerts.length === 0 && <p>No concerts scheduled.</p>}
-      {venue.concerts.map((c) => (
-        <div className="card" key={c.concert_id}>
-          <h3>
-            <Link to={`/concerts/${c.concert_id}`}>{c.title}</Link>
-          </h3>
-          <p>
-            {new Date(c.date).toLocaleString()} · ${c.ticket_price}
-          </p>
+      <section className={`detail-hero ${stageClass(venue.venue_id)}`}>
+        <span className="eyebrow lime">Venue</span>
+        <h1>{venue.name}</h1>
+        <div className="meta-row">
+          <span>
+            <Icon name="pin" size={16} /> {venue.address}, {venue.city}
+          </span>
+          {venue.open_to_talent && <span className="pill">Open to talent</span>}
         </div>
-      ))}
+      </section>
+
+      <div className="detail-layout">
+        <div className="detail-main">
+          <div className="section-rule flush">
+            <span className="eyebrow">Shows here</span>
+          </div>
+          {venue.concerts.length === 0 && <div className="empty">No concerts scheduled.</div>}
+          <ul className="event-list boxed">
+            {venue.concerts.map((c, i) => (
+              <li key={c.concert_id}>
+                <EventRow concert={c} index={i} side={price(c.ticket_price)} />
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <aside className="detail-side">
+          <div className="card">
+            <span className="eyebrow">The room</span>
+            <ul className="facts">
+              <li>
+                <span>Address</span>
+                <span>{venue.address}</span>
+              </li>
+              <li>
+                <span>City</span>
+                <span>{venue.city}</span>
+              </li>
+              <li>
+                <span>Open to talent</span>
+                <span>{venue.open_to_talent ? 'Yes' : 'No'}</span>
+              </li>
+              {venue.latitude !== null && venue.longitude !== null && (
+                <li>
+                  <span>Coordinates</span>
+                  <span>
+                    {Number(venue.latitude).toFixed(3)}, {Number(venue.longitude).toFixed(3)}
+                  </span>
+                </li>
+              )}
+            </ul>
+          </div>
+          {isOwner && (
+            <div className="card">
+              <span className="eyebrow">You run this venue</span>
+              <div className="actions flush">
+                <Link to="/concerts/new" className="button primary">
+                  <Icon name="plus" /> New concert
+                </Link>
+                <Link to={`/venues/${venue.venue_id}/edit`} className="button">
+                  Edit
+                </Link>
+                <button type="button" className="danger" onClick={onDelete} disabled={deleting}>
+                  {deleting ? 'Deleting...' : 'Delete'}
+                </button>
+              </div>
+              {deleteError && <p className="error">{deleteError}</p>}
+            </div>
+          )}
+        </aside>
+      </div>
     </div>
   )
 }
