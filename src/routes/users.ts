@@ -8,6 +8,17 @@ const router = Router()
 
 const MAX_LOCATION = 100
 const MAX_BIO = 1000
+const MAX_USERNAME = 50
+// Handles can be changed once every 15 days
+const USERNAME_COOLDOWN_DAYS = 15
+const USERNAME_COOLDOWN_MS = USERNAME_COOLDOWN_DAYS * 24 * 60 * 60_000
+
+// When this account may next change its handle (null = it can now)
+function nextUsernameChange(changedAt: Date | null): Date | null {
+    if (!changedAt) return null
+    const next = new Date(changedAt.getTime() + USERNAME_COOLDOWN_MS)
+    return next.getTime() > Date.now() ? next : null
+}
 
 // Signed-in users only: the chat page uses this to pick who to message.
 // Only public fields are returned (no email or location).
@@ -42,12 +53,20 @@ async function myProfile(userId: number) {
             'show_history',
             'avatar_upload_id',
             'banner_upload_id',
+            'username_changed_at',
         ])
         .where('user_id', '=', userId)
         .executeTakeFirst()
     if (!u) return null
-    const { avatar_upload_id, banner_upload_id, ...rest } = u
-    return { ...rest, avatar_url: uploadUrl(avatar_upload_id), banner_url: uploadUrl(banner_upload_id) }
+    const { avatar_upload_id, banner_upload_id, username_changed_at, ...rest } = u
+    return {
+        ...rest,
+        avatar_url: uploadUrl(avatar_upload_id),
+        banner_url: uploadUrl(banner_upload_id),
+        username_changed_at,
+        // When the handle can next be changed; null means it can be changed now
+        username_change_available_at: nextUsernameChange(username_changed_at),
+    }
 }
 
 // GET /api/users/me
@@ -64,13 +83,16 @@ router.get('/me', requireAuth, async (req, res, next) => {
     }
 })
 
-// PUT /api/users/me { location?, bio?, show_history?, avatar_upload_id?, banner_upload_id? }
+// PUT /api/users/me { username?, location?, bio?, show_history?, avatar_upload_id?, banner_upload_id? }
+// username (your handle) can be changed once every 15 days.
 // Send null to clear a field. Image ids must be images you uploaded.
 router.put('/me', requireAuth, async (req, res, next) => {
     try {
         const me = req.user_id!
         const body = req.body ?? {}
         const updates: {
+            username?: string
+            username_changed_at?: Date
             location?: string | null
             bio?: string | null
             show_history?: boolean
@@ -93,6 +115,32 @@ router.put('/me', requireAuth, async (req, res, next) => {
                 return
             }
             updates[field] = value || null
+        }
+
+        // Handle: only counts as a change when it's actually different
+        if (body.username !== undefined) {
+            const username = typeof body.username === 'string' ? body.username.trim() : ''
+            if (!username || username.length > MAX_USERNAME) {
+                res.status(400).json({ error: `Handle must be 1 to ${MAX_USERNAME} characters` })
+                return
+            }
+            const current = await db
+                .selectFrom('users')
+                .select(['username', 'username_changed_at'])
+                .where('user_id', '=', me)
+                .executeTakeFirstOrThrow()
+            if (username !== current.username) {
+                const next = nextUsernameChange(current.username_changed_at)
+                if (next) {
+                    res.status(429).json({
+                        error: `You can change your handle again on ${next.toDateString()}`,
+                        username_change_available_at: next,
+                    })
+                    return
+                }
+                updates.username = username
+                updates.username_changed_at = new Date()
+            }
         }
 
         if (body.show_history !== undefined) {
@@ -128,7 +176,32 @@ router.put('/me', requireAuth, async (req, res, next) => {
             .where('user_id', '=', me)
             .executeTakeFirstOrThrow()
 
-        await db.updateTable('users').set(updates).where('user_id', '=', me).execute()
+        try {
+            const result = await db
+                .updateTable('users')
+                .set(updates)
+                .where('user_id', '=', me)
+                // Re-checked here so two quick saves can't both change the handle
+                .$if(updates.username !== undefined, (qb) =>
+                    qb.where((eb) =>
+                        eb.or([
+                            eb('username_changed_at', 'is', null),
+                            eb('username_changed_at', '<=', new Date(Date.now() - USERNAME_COOLDOWN_MS)),
+                        ])
+                    )
+                )
+                .executeTakeFirst()
+            if (Number(result.numUpdatedRows) === 0) {
+                res.status(429).json({ error: `You can only change your handle once every ${USERNAME_COOLDOWN_DAYS} days` })
+                return
+            }
+        } catch (err) {
+            if ((err as { code?: string }).code === '23505') {
+                res.status(409).json({ error: 'That handle is already taken' })
+                return
+            }
+            throw err
+        }
 
         // Old pictures that were replaced or removed are no longer needed
         if (updates.avatar_upload_id !== undefined && before.avatar_upload_id !== updates.avatar_upload_id) {
@@ -171,6 +244,30 @@ router.delete('/me', requireAuth, async (req, res, next) => {
 
         await db.deleteFrom('users').where('user_id', '=', user.user_id).execute()
         res.json({ success: true })
+    } catch (err) {
+        next(err)
+    }
+})
+
+// GET /api/users/me/following  The venues and artists you follow
+router.get('/me/following', requireAuth, async (req, res, next) => {
+    try {
+        const me = req.user_id!
+        const venues = await db
+            .selectFrom('venue_follow as f')
+            .innerJoin('venue as v', 'v.venue_id', 'f.venue_id')
+            .select(['v.venue_id', 'v.name', 'v.city'])
+            .where('f.user_id', '=', me)
+            .orderBy('v.name')
+            .execute()
+        const artists = await db
+            .selectFrom('artist_follow as f')
+            .innerJoin('artist as a', 'a.artist_id', 'f.artist_id')
+            .select(['a.artist_id', 'a.name', 'a.genre'])
+            .where('f.user_id', '=', me)
+            .orderBy('a.name')
+            .execute()
+        res.json({ venues, artists })
     } catch (err) {
         next(err)
     }

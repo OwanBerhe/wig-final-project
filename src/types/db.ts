@@ -28,6 +28,7 @@ export interface UsersTable {
   avatar_upload_id: number | null
   banner_upload_id: number | null
   show_history: Generated<boolean>
+  username_changed_at: Date | null
 }
 
 export interface ConversationTable {
@@ -186,6 +187,18 @@ export interface PrivateMessageTable {
   sent_at: Generated<Date>
 }
 
+export interface VenueFollowTable {
+  user_id: number
+  venue_id: number
+  created_at: Generated<Date>
+}
+
+export interface ArtistFollowTable {
+  user_id: number
+  artist_id: number
+  created_at: Generated<Date>
+}
+
 export interface Database {
   users: UsersTable
   conversation: ConversationTable
@@ -207,4 +220,6 @@ export interface Database {
   live_chat_message: LiveChatMessageTable
   conversation_member: ConversationMemberTable
   private_message: PrivateMessageTable
+  venue_follow: VenueFollowTable
+  artist_follow: ArtistFollowTable
 }

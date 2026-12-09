@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { db } from '../db'
-import { requireAuth } from '../middleware/auth'
+import { optionalAuth, requireAuth } from '../middleware/auth'
+import { followedConcert } from '../services/follows'
 
 const router = Router()
 
@@ -42,8 +43,14 @@ async function parseArtistIds(raw: unknown): Promise<number[] | undefined | stri
   return ids
 }
 
-router.get('/', async (_req, res) => {
-  const concerts = await concertQuery().orderBy('concert.date', 'asc').execute()
+// GET /api/concerts?following=1  With following=1 (signed in), only concerts
+// at venues you follow or featuring artists you follow.
+router.get('/', optionalAuth, async (req, res) => {
+  let query = concertQuery()
+  if (req.query.following === '1' && req.user_id) {
+    query = query.where(followedConcert(req.user_id, 'concert.concert_id', 'concert.venue_id'))
+  }
+  const concerts = await query.orderBy('concert.date', 'asc').execute()
   res.json(concerts)
 })
 

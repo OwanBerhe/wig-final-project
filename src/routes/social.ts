@@ -4,6 +4,7 @@ import { jsonArrayFrom, jsonObjectFrom } from 'kysely/helpers/postgres'
 import { db } from '../db'
 import { optionalAuth, requireAuth } from '../middleware/auth'
 import { hasLiveChatPass, isLiveWindow } from '../services/liveChat'
+import { followedConcert } from '../services/follows'
 import { MAX_POST_IMAGE_BYTES, deleteIfUnused, uploadUrl } from '../services/uploads'
 import type { PostReactionType, WigStatusValue } from '../types/db'
 
@@ -471,7 +472,8 @@ postsRouter.delete('/:id', requireAuth, async (req, res, next) => {
   }
 })
 
-// GET /api/posts?limit=20: the newest posts across all concerts, for the home feed.
+// GET /api/posts?limit=20&following=1: the newest posts across all concerts, for
+// the home feed. following=1 (signed in) keeps posts about venues/artists you follow.
 postsRouter.get('/', optionalAuth, async (req, res, next) => {
   try {
     const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50)
@@ -522,6 +524,9 @@ postsRouter.get('/', optionalAuth, async (req, res, next) => {
           .whereRef('r.concert_id', '=', 'c.concert_id')
           .as('rating_count'),
       ])
+      .$if(req.query.following === '1' && !!req.user_id, (qb) =>
+        qb.where(followedConcert(req.user_id!, 'c.concert_id', 'c.venue_id'))
+      )
       .orderBy('p.post_id', 'desc')
       .limit(limit)
       .execute()

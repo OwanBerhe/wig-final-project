@@ -5,6 +5,7 @@ import { useApi } from '../useApi'
 import { useAuth } from '../AuthContext'
 import { Avatar, EventRow, Icon } from '../ui'
 import { Reactions } from '../Reactions'
+import { FollowButton } from '../FollowButton'
 import type { ReactionSummary } from '../Reactions'
 import { friendlyWhen, stageClass, timeAgo } from '../format'
 
@@ -38,8 +39,8 @@ type FeedPost = ReactionSummary & {
     rating_count: number
 }
 
-type Artist = { artist_id: number; name: string; bio: string | null }
-type Venue = { venue_id: number; name: string; city: string }
+type Artist = { artist_id: number; user_id: number; name: string; bio: string | null }
+type Venue = { venue_id: number; owner_id: number; name: string; city: string }
 
 const DAY = 86_400_000
 
@@ -69,12 +70,32 @@ function matches(filter: FilterId, c: Concert, now: number) {
     }
 }
 
+type Following = { venues: { venue_id: number }[]; artists: { artist_id: number }[] }
+
 export default function Home() {
-    const concerts = useApi<Concert[]>('/concerts')
-    const posts = useApi<FeedPost[]>('/posts?limit=10')
+    const { token, user } = useAuth()
+    // Bumped after a follow/unfollow so the feed reloads
+    const [version, setVersion] = useState(0)
+    // Signed in: the discovery page only shows venues and artists you follow
+    const following = useApi<Following>(token ? `/users/me/following?v=${version}` : null)
+    const onlyFollowed = token ? `following=1&v=${version}` : ''
+    const concerts = useApi<Concert[]>(`/concerts?${onlyFollowed}`)
+    const posts = useApi<FeedPost[]>(`/posts?limit=10&${onlyFollowed}`)
     const artists = useApi<Artist[]>('/artists')
     const venues = useApi<Venue[]>('/venues')
     const [filter, setFilter] = useState<FilterId>('all')
+    const followsNothing =
+        !!following.data && following.data.venues.length === 0 && following.data.artists.length === 0
+    const followedVenues = new Set(following.data?.venues.map((v) => v.venue_id))
+    const followedArtists = new Set(following.data?.artists.map((a) => a.artist_id))
+    // Suggestions: not your own venue or artist page, ones you don't follow first
+    const suggestedArtists = (artists.data ?? [])
+        .filter((a) => a.user_id !== user?.user_id)
+        .sort((a, b) => Number(followedArtists.has(a.artist_id)) - Number(followedArtists.has(b.artist_id)))
+    const suggestedVenues = (venues.data ?? [])
+        .filter((v) => v.owner_id !== user?.user_id)
+        .sort((a, b) => Number(followedVenues.has(a.venue_id)) - Number(followedVenues.has(b.venue_id)))
+    const refresh = () => setVersion((n) => n + 1)
     // Read the clock once, when the page opens
     const [now] = useState(() => Date.now())
 
@@ -119,22 +140,34 @@ export default function Home() {
 
             <div className="home-grid">
                 <div>
+                    {followsNothing && (
+                        <div className="card">
+                            <span className="eyebrow">Make it yours</span>
+                            <h2>Follow venues and artists</h2>
+                            <p className="muted">
+                                Your discovery page shows shows and posts from the venues and artists you follow. Pick a
+                                few from “Worth checking out”, or browse <Link to="/venues">venues</Link> and{' '}
+                                <Link to="/artists">artists</Link>.
+                            </p>
+                        </div>
+                    )}
                     {concerts.loading && <div className="card">Loading shows...</div>}
                     {concerts.error && <p className="error">Error: {concerts.error}</p>}
-                    {concerts.data && !featured && (
+                    {concerts.data && !featured && !followsNothing && (
                         <div className="empty">
-                            No upcoming shows{filter === 'all' ? ' yet' : ' match this filter'}.{' '}
+                            No upcoming shows{token ? ' from who you follow' : ''}
+                            {filter === 'all' ? ' yet' : ' match this filter'}.{' '}
                             <Link to="/concerts">See all concerts</Link>
                         </div>
                     )}
                     {featured && <Featured key={featured.concert_id} concert={featured} now={now} />}
 
                     <div className="section-rule">
-                        <span className="eyebrow">From your scene</span>
+                        <span className="eyebrow">{token ? 'From who you follow' : 'From your scene'}</span>
                     </div>
                     {posts.loading && <p className="muted">Loading posts...</p>}
                     {posts.error && <p className="error">Error: {posts.error}</p>}
-                    {posts.data?.length === 0 && (
+                    {posts.data?.length === 0 && !followsNothing && (
                         <div className="empty">No posts yet. Open a concert and tell people if it was good.</div>
                     )}
                     {posts.data?.map((p) => <FeedCard key={p.post_id} post={p} />)}
@@ -177,31 +210,51 @@ export default function Home() {
                             <h2>Worth checking out</h2>
                         </div>
                         <ul className="people">
-                            {(artists.data ?? []).slice(0, 3).map((a) => (
+                            {suggestedArtists.slice(0, 3).map((a) => (
                                 <li key={`a${a.artist_id}`}>
                                     <Avatar name={a.name} />
                                     <span className="who">
                                         <Link to={`/artists/${a.artist_id}`}>{a.name}</Link>
                                         <span>Artist</span>
                                     </span>
-                                    <Link to={`/artists/${a.artist_id}`} className="round-link" aria-label={`Open ${a.name}`}>
-                                        <Icon name="chevron" size={16} />
-                                    </Link>
+                                    {token && following.data ? (
+                                        <FollowButton
+                                            kind="artist"
+                                            id={a.artist_id}
+                                            compact
+                                            initial={{ follower_count: 0, is_following: followedArtists.has(a.artist_id) }}
+                                            onChange={refresh}
+                                        />
+                                    ) : (
+                                        <Link to={`/artists/${a.artist_id}`} className="round-link" aria-label={`Open ${a.name}`}>
+                                            <Icon name="chevron" size={16} />
+                                        </Link>
+                                    )}
                                 </li>
                             ))}
-                            {(venues.data ?? []).slice(0, 3).map((v) => (
+                            {suggestedVenues.slice(0, 3).map((v) => (
                                 <li key={`v${v.venue_id}`}>
                                     <Avatar name={v.name} />
                                     <span className="who">
                                         <Link to={`/venues/${v.venue_id}`}>{v.name}</Link>
                                         <span>Venue · {v.city}</span>
                                     </span>
-                                    <Link to={`/venues/${v.venue_id}`} className="round-link" aria-label={`Open ${v.name}`}>
-                                        <Icon name="chevron" size={16} />
-                                    </Link>
+                                    {token && following.data ? (
+                                        <FollowButton
+                                            kind="venue"
+                                            id={v.venue_id}
+                                            compact
+                                            initial={{ follower_count: 0, is_following: followedVenues.has(v.venue_id) }}
+                                            onChange={refresh}
+                                        />
+                                    ) : (
+                                        <Link to={`/venues/${v.venue_id}`} className="round-link" aria-label={`Open ${v.name}`}>
+                                            <Icon name="chevron" size={16} />
+                                        </Link>
+                                    )}
                                 </li>
                             ))}
-                            {artists.data?.length === 0 && venues.data?.length === 0 && (
+                            {suggestedArtists.length === 0 && suggestedVenues.length === 0 && (
                                 <li className="muted">No artists or venues yet.</li>
                             )}
                         </ul>

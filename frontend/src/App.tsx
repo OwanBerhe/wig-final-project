@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom'
 import Layout from './Layout'
 import Home from './pages/Home'
 import Login from './pages/Login'
@@ -13,7 +13,7 @@ import VenueDetail from './pages/VenueDetail'
 import ConcertForm from './pages/ConcertForm'
 import ArtistForm from './pages/ArtistForm'
 import VenueForm from './pages/VenueForm'
-import Account from './pages/Account'
+import Settings from './pages/Settings'
 import UserProfile from './pages/UserProfile'
 import Bookings from './pages/Bookings'
 import { AuthProvider } from './AuthContext'
@@ -39,7 +39,9 @@ export default function App() {
             <Route path="/venues/new" element={<VenueForm />} />
             <Route path="/venues/:id" element={<VenueDetail />} />
             <Route path="/venues/:id/edit" element={<VenueForm />} />
-            <Route path="/me" element={<Account />} />
+            <Route path="/settings" element={<Settings />} />
+            {/* Old address of the settings page */}
+            <Route path="/me" element={<Navigate to="/settings" replace />} />
             <Route path="/users/:id" element={<UserProfile />} />
             <Route path="/bookings" element={<Bookings />} />
             <Route path="/chat" element={<Chat />} />

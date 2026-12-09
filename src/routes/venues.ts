@@ -1,4 +1,5 @@
-import { requireAuth, requireRole } from '../middleware/auth'
+import { optionalAuth, requireAuth, requireRole } from '../middleware/auth'
+import { followHandler, followSummary } from '../services/follows'
 import { Router } from 'express'
 import { db } from '../db'
 
@@ -48,7 +49,7 @@ router.get('/', async (_req, res) => {
   }
 })
 
-router.get('/:id', async (req, res) => {
+router.get('/:id', optionalAuth, async (req, res) => {
   const id = parseId(String(req.params.id))
   if (!id) {
     res.status(400).json({ error: 'Invalid venue id' })
@@ -74,7 +75,7 @@ router.get('/:id', async (req, res) => {
       .orderBy('date')
       .execute()
 
-    res.json({ ...venue, concerts })
+    res.json({ ...venue, concerts, ...(await followSummary('venue', id, req.user_id)) })
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: 'Failed to fetch venue' })
@@ -242,5 +243,9 @@ router.delete('/:id', requireAuth, async (req, res) => {
     res.status(500).json({ error: 'Failed to delete venue' })
   }
 })
+
+// PUT /api/venues/:id/follow and DELETE /api/venues/:id/follow
+router.put('/:id/follow', requireAuth, followHandler('venue', true))
+router.delete('/:id/follow', requireAuth, followHandler('venue', false))
 
 export default router

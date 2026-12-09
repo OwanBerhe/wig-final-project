@@ -67,8 +67,8 @@ export default function UserProfile() {
         </div>
         <div className="actions flush">
           {p.is_me ? (
-            <Link to="/me" className="button">
-              Edit profile
+            <Link to="/settings" className="button">
+              Settings
             </Link>
           ) : (
             token && (
@@ -113,7 +113,7 @@ export default function UserProfile() {
             </ul>
           )}
           {p.is_me && !p.show_history && (
-            <p className="muted">Only you can see this. Turn it on in Edit profile to share it.</p>
+            <p className="muted">Only you can see this. Turn it on in Settings to share it.</p>
           )}
         </div>
 
