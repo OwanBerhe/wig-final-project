@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: wig-final-project
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: wig-db
+          property: connectionString
+
+databases:
+  - name: wig-db
+    plan: free

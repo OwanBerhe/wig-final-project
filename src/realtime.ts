@@ -95,7 +95,7 @@ export function attachRealtime(server: Server) {
     alive.set(socket, true)
 
     socket.on('pong', () => alive.set(socket, true))
-    // Without a listener, a malformed frame emits an unhandled 'error' and crashes the process
+    // Without a listener, a malformed frame emits an unhandled 'error' and crashes the process.
     socket.on('error', (err) => console.error('socket error:', err.message))
 
     function leaveConcert(concertId: number) {
@@ -105,12 +105,6 @@ export function attachRealtime(server: Server) {
       if (room?.size === 0) socketsByConcert.delete(concertId)
     }
 
-    function leaveConcert(concertId: number) {
-      joinedConcerts.delete(concertId)
-      const room = socketsByConcert.get(concertId)
-      room?.delete(socket)
-      if (room?.size === 0) socketsByConcert.delete(concertId)
-    }
 
     socket.on('message', async (raw) => {
       let event: ClientEvent

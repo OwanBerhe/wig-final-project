@@ -26,7 +26,7 @@ router.get('/', async (_req, res) => {
 })
 
 router.get('/:id', async (req, res) => {
-  const id = parseId(req.params.id)
+  const id = parseId(String(req.params.id))
   if (!id) {
     res.status(400).json({ error: 'Invalid artist id' })
     return
@@ -93,7 +93,7 @@ router.post('/', requireAuth, async (req, res) => {
 })
 
 router.put('/:id', requireAuth, async (req, res) => {
-  const id = parseId(req.params.id)
+  const id = parseId(String(req.params.id))
   if (!id) {
     res.status(400).json({ error: 'Invalid artist id' })
     return
@@ -147,7 +147,7 @@ router.put('/:id', requireAuth, async (req, res) => {
 })
 
 router.delete('/:id', requireAuth, async (req, res) => {
-  const id = parseId(req.params.id)
+  const id = parseId(String(req.params.id))
   if (!id) {
     res.status(400).json({ error: 'Invalid artist id' })
     return

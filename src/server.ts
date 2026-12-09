@@ -1,3 +1,4 @@
+import path from 'path'
 import express from 'express'
 import type { Request, Response, NextFunction } from 'express'
 import cors from 'cors'
@@ -38,6 +39,14 @@ api.use('/search', searchRouter)
 api.use('/geocode', geocodeRouter)
 api.use('/conversations', conversationsRouter)
 app.use('/api', api)
+
+// In production the built React app is served by this same server, so the
+// frontend and API share one URL (no CORS or proxy needed)
+const frontendDist = path.join(__dirname, '../frontend/dist')
+app.use(express.static(frontendDist))
+app.get(/^\/(?!api|ws).*/, (_req, res) => {
+  res.sendFile(path.join(frontendDist, 'index.html'))
+})
 
 // Catch-all error handler: always returns JSON
 app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
