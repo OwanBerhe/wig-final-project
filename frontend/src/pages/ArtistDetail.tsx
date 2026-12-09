@@ -3,86 +3,210 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { api } from '../api'
 import { useApi } from '../useApi'
 import { useAuth } from '../AuthContext'
-import { Avatar, EventRow } from '../ui'
+import { platformLabel } from '../format'
+import { Avatar, EventRow, Icon, ProfileBanner } from '../ui'
 
-type Artist = {
-  artist_id: number
-  user_id: number
-  name: string
-  bio: string | null
-  concerts: {
+type Concert = {
     concert_id: number
     title: string
     date: string
+    ticket_price: string
+    venue_id: number
     venue_name: string
     venue_city: string
-  }[]
+}
+
+type Artist = {
+    artist_id: number
+    user_id: number
+    name: string
+    bio: string | null
+    genre: string | null
+    act_type: 'solo' | 'band' | null
+    username: string
+    location: string | null
+    avatar_url: string | null
+    banner_url: string | null
+    links: { link_id: number; platform: string; url: string }[]
+    tracks: { track_id: number; title: string; url: string }[]
+    concerts: Concert[]
+    venues_played: { venue_id: number; name: string; city: string; shows: number; last_played: string }[]
 }
 
 export default function ArtistDetail() {
-  const { id } = useParams()
-  const { user } = useAuth()
-  const navigate = useNavigate()
-  const { data: artist, loading, error } = useApi<Artist>(`/artists/${id}`)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
+    const { id } = useParams()
+    const { user } = useAuth()
+    const navigate = useNavigate()
+    const { data: artist, loading, error } = useApi<Artist>(`/artists/${id}`)
+    const [deleting, setDeleting] = useState(false)
+    const [deleteError, setDeleteError] = useState<string | null>(null)
+    const [now] = useState(() => Date.now())
 
-  async function onDelete() {
-    if (!window.confirm('Delete this artist profile?')) return
-    setDeleting(true)
-    setDeleteError(null)
-    try {
-      await api(`/artists/${id}`, { method: 'DELETE' })
-      navigate('/artists')
-    } catch (err) {
-      setDeleteError((err as Error).message)
-      setDeleting(false)
+    async function onDelete() {
+        if (!window.confirm('Delete this artist profile and its audio clips?')) return
+        setDeleting(true)
+        setDeleteError(null)
+        try {
+            await api(`/artists/${id}`, { method: 'DELETE' })
+            navigate('/artists')
+        } catch (err) {
+            setDeleteError((err as Error).message)
+            setDeleting(false)
+        }
     }
-  }
 
-  if (loading) return <p className="muted">Loading...</p>
-  if (error) return <p className="error">Error: {error}</p>
-  if (!artist) return <p>Artist not found.</p>
+    if (loading) return <p className="muted">Loading...</p>
+    if (error) return <p className="error">Error: {error}</p>
+    if (!artist) return <p>Artist not found.</p>
 
-  const isOwner = user?.user_id === artist.user_id
+    const isOwner = user?.user_id === artist.user_id
+    const upcoming = artist.concerts.filter((c) => new Date(c.date).getTime() > now)
+    const past = artist.concerts.filter((c) => new Date(c.date).getTime() <= now).reverse()
+    const tags = [artist.act_type === 'band' ? 'Band' : artist.act_type === 'solo' ? 'Solo act' : null, artist.genre].filter(
+        Boolean
+    )
 
-  return (
-    <div>
-      <div className="profile-head">
-        <Avatar name={artist.name} size="lg" />
+    return (
         <div>
-          <span className="eyebrow lime">Artist</span>
-          <h1>{artist.name}</h1>
-          <p>{artist.concerts.length} {artist.concerts.length === 1 ? 'show' : 'shows'} on Was It Good?</p>
-        </div>
-      </div>
-      <div className="card">
-        <span className="eyebrow">About</span>
-        <p>{artist.bio || 'No bio yet.'}</p>
-      </div>
-      {isOwner && (
-        <div className="actions">
-          <Link to={`/artists/${artist.artist_id}/edit`} className="button">
-            Edit profile
-          </Link>
-          <button type="button" className="danger" onClick={onDelete} disabled={deleting}>
-            {deleting ? 'Deleting...' : 'Delete'}
-          </button>
-        </div>
-      )}
-      {deleteError && <p className="error">{deleteError}</p>}
+            <ProfileBanner src={artist.banner_url} seed={artist.artist_id} />
+            <div className="profile-top">
+                <Avatar name={artist.name} size="xl" src={artist.avatar_url} />
+                <div className="profile-id">
+                    <span className="eyebrow lime">Artist</span>
+                    <h1>{artist.name}</h1>
+                    {tags.length > 0 && (
+                        <div className="chips">
+                            {tags.map((t) => (
+                                <span key={t} className="chip">
+                                    {t}
+                                </span>
+                            ))}
+                        </div>
+                    )}
+                    {artist.location && (
+                        <p className="muted">
+                            <Icon name="pin" size={14} /> {artist.location}
+                        </p>
+                    )}
+                </div>
+                <div className="actions flush">
+                    <Link to={`/users/${artist.user_id}`} className="button">
+                        <Icon name="user" /> @{artist.username}
+                    </Link>
+                    {isOwner && (
+                        <>
+                            <Link to={`/artists/${artist.artist_id}/edit`} className="button primary">
+                                Edit profile
+                            </Link>
+                            <button type="button" className="danger" onClick={onDelete} disabled={deleting}>
+                                {deleting ? 'Deleting...' : 'Delete'}
+                            </button>
+                        </>
+                    )}
+                </div>
+            </div>
+            {deleteError && <p className="error">{deleteError}</p>}
 
-      <div className="section-rule">
-        <span className="eyebrow">Shows</span>
-      </div>
-      {artist.concerts.length === 0 && <div className="empty">No concerts yet.</div>}
-      <ul className="event-list boxed">
-        {artist.concerts.map((c, i) => (
-          <li key={c.concert_id}>
-            <EventRow concert={c} index={i} />
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
+            <div className="detail-layout">
+                <div className="detail-main">
+                    <div className="card">
+                        <span className="eyebrow">About</span>
+                        <p className="pre-wrap">{artist.bio || 'No bio yet.'}</p>
+                    </div>
+
+                    {(artist.tracks.length > 0 || isOwner) && (
+                        <>
+                            <div className="section-rule">
+                                <span className="eyebrow">Listen</span>
+                            </div>
+                            {artist.tracks.length === 0 ? (
+                                <div className="empty">
+                                    No clips yet. <Link to={`/artists/${artist.artist_id}/edit`}>Upload one</Link> so people can hear you.
+                                </div>
+                            ) : (
+                                <ul className="track-list card">
+                                    {artist.tracks.map((t) => (
+                                        <li key={t.track_id}>
+                                            <Icon name="music" />
+                                            <span className="track-title">{t.title}</span>
+                                            <audio controls preload="none" src={t.url} />
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </>
+                    )}
+
+                    <div className="section-rule">
+                        <span className="eyebrow">Upcoming shows</span>
+                    </div>
+                    {upcoming.length === 0 ? (
+                        <div className="empty">No upcoming shows.</div>
+                    ) : (
+                        <ul className="event-list boxed">
+                            {upcoming.map((c, i) => (
+                                <li key={c.concert_id}>
+                                    <EventRow concert={c} index={i} />
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+
+                    {past.length > 0 && (
+                        <>
+                            <div className="section-rule">
+                                <span className="eyebrow">Past shows</span>
+                            </div>
+                            <ul className="event-list boxed">
+                                {past.map((c, i) => (
+                                    <li key={c.concert_id}>
+                                        <EventRow concert={c} index={i + 1} />
+                                    </li>
+                                ))}
+                            </ul>
+                        </>
+                    )}
+                </div>
+
+                <aside className="detail-side">
+                    {artist.links.length > 0 && (
+                        <div className="card">
+                            <span className="eyebrow">Listen &amp; follow</span>
+                            <ul className="link-list">
+                                {artist.links.map((l) => (
+                                    <li key={l.link_id}>
+                                        <a href={l.url} target="_blank" rel="noopener noreferrer nofollow">
+                                            <Icon name="link" size={16} />
+                                            <span>{platformLabel(l.platform)}</span>
+                                            <span className="muted">{new URL(l.url).hostname.replace(/^www\./, '')}</span>
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    )}
+                    <div className="card">
+                        <span className="eyebrow">Venues played</span>
+                        {artist.venues_played.length === 0 ? (
+                            <p className="muted">No past shows yet.</p>
+                        ) : (
+                            <ul className="people">
+                                {artist.venues_played.map((v) => (
+                                    <li key={v.venue_id}>
+                                        <Avatar name={v.name} />
+                                        <span className="who">
+                                            <Link to={`/venues/${v.venue_id}`}>{v.name}</Link>
+                                            <span>
+                                                {v.city} · {v.shows} {v.shows === 1 ? 'show' : 'shows'}
+                                            </span>
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
+                </aside>
+            </div>
+        </div>
+    )
 }
