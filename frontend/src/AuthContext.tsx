@@ -12,6 +12,8 @@ export type User = {
   show_history?: boolean
   avatar_url?: string | null
   banner_url?: string | null
+  // When the handle can next be changed (null = now); see Settings
+  username_change_available_at?: string | null
 }
 
 type RegisterData = {

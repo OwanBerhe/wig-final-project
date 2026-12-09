@@ -6,6 +6,8 @@ import { useAuth } from '../AuthContext'
 import { platformLabel } from '../format'
 import { Avatar, EventRow, Icon, ProfileBanner } from '../ui'
 import { BookingRequestForm } from '../BookingRequest'
+import { FollowButton } from '../FollowButton'
+import type { FollowSummary } from '../FollowButton'
 
 type Concert = {
     concert_id: number
@@ -32,7 +34,7 @@ type Artist = {
     tracks: { track_id: number; title: string; url: string }[]
     concerts: Concert[]
     venues_played: { venue_id: number; name: string; city: string; shows: number; last_played: string }[]
-}
+} & FollowSummary
 
 export default function ArtistDetail() {
     const { id } = useParams()
@@ -91,13 +93,21 @@ export default function ArtistDetail() {
                     )}
                 </div>
                 <div className="actions flush">
+                    {!isOwner && (
+                        <FollowButton
+                            key={artist.artist_id}
+                            kind="artist"
+                            id={artist.artist_id}
+                            initial={{ follower_count: artist.follower_count, is_following: artist.is_following }}
+                        />
+                    )}
                     <Link to={`/users/${artist.user_id}`} className="button">
                         <Icon name="user" /> @{artist.username}
                     </Link>
                     {isOwner && (
                         <>
                             <Link to={`/artists/${artist.artist_id}/edit`} className="button primary">
-                                Edit profile
+                                Edit artist page
                             </Link>
                             <button type="button" className="danger" onClick={onDelete} disabled={deleting}>
                                 {deleting ? 'Deleting...' : 'Delete'}

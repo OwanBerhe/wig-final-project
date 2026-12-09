@@ -1,4 +1,5 @@
-import { requireAuth, requireRole } from '../middleware/auth'
+import { optionalAuth, requireAuth, requireRole } from '../middleware/auth'
+import { followHandler, followSummary } from '../services/follows'
 import { Router } from 'express'
 import type { Request, Response } from 'express'
 import { db } from '../db'
@@ -170,7 +171,7 @@ router.get('/', async (_req, res, next) => {
 
 // GET /api/artists/:id  Profile with links, audio clips, every show (upcoming
 // and past) and the venues they have played.
-router.get('/:id', async (req, res, next) => {
+router.get('/:id', optionalAuth, async (req, res, next) => {
   const id = parseId(String(req.params.id))
   if (!id) {
     res.status(400).json({ error: 'Invalid artist id' })
@@ -256,6 +257,7 @@ router.get('/:id', async (req, res, next) => {
       tracks: tracks.map(({ upload_id, ...t }) => ({ ...t, url: uploadUrl(upload_id) })),
       concerts,
       venues_played,
+      ...(await followSummary('artist', id, req.user_id)),
     })
   } catch (err) {
     console.error(err)
@@ -418,5 +420,9 @@ router.delete('/:id/tracks/:trackId', requireAuth, async (req, res, next) => {
     next(err)
   }
 })
+
+// PUT /api/artists/:id/follow and DELETE /api/artists/:id/follow
+router.put('/:id/follow', requireAuth, followHandler('artist', true))
+router.delete('/:id/follow', requireAuth, followHandler('artist', false))
 
 export default router

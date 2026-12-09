@@ -7,6 +7,12 @@
     <meta name="theme-color" content="#050505" />
     <meta name="description" content="Live music, honest takes, and people who get it." />
     <title>Was It Good?</title>
+    <script>
+      // Apply the saved light/dark choice before the page draws (see src/theme.ts)
+      try {
+        if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light'
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

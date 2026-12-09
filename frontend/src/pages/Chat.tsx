@@ -27,6 +27,11 @@ function conversationTitle(c: Conversation, myId: number | undefined) {
   return others.join(', ') || 'Just you'
 }
 
+// The other person in a direct message
+function otherMember(c: Conversation, myId: number | undefined) {
+  return c.members.find((m) => m.user_id !== myId)
+}
+
 function formatTime(iso: string) {
   const d = new Date(iso)
   const sameDay = d.toDateString() === new Date().toDateString()
@@ -292,10 +297,28 @@ export default function Chat() {
         ) : (
           <>
             <header className="chat-main-head">
-              <h2>{active ? conversationTitle(active, myId) : '...'}</h2>
+              <h2>
+                {!active ? (
+                  '...'
+                ) : !active.is_group && otherMember(active, myId) ? (
+                  // Direct message: the title is the other person, linked to their profile
+                  <Link to={`/users/${otherMember(active, myId)!.user_id}`} className="chat-person">
+                    {otherMember(active, myId)!.username}
+                  </Link>
+                ) : (
+                  conversationTitle(active, myId)
+                )}
+              </h2>
               {active?.is_group && (
                 <span className="chat-muted">
-                  {active.members.map((m) => m.username).join(', ')}
+                  {active.members.map((m, i) => (
+                    <span key={m.user_id}>
+                      {i > 0 && ', '}
+                      <Link to={`/users/${m.user_id}`} className="chat-person">
+                        {m.username}
+                      </Link>
+                    </span>
+                  ))}
                 </span>
               )}
             </header>
@@ -318,7 +341,11 @@ export default function Chat() {
                   !mine && active?.is_group && messages[i - 1]?.sender_id !== m.sender_id
                 return (
                   <div key={m.message_id} className={'chat-bubble' + (mine ? ' mine' : '')}>
-                    {showName && <span className="chat-sender">{m.sender_username}</span>}
+                    {showName && (
+                      <Link to={`/users/${m.sender_id}`} className="chat-sender">
+                        {m.sender_username}
+                      </Link>
+                    )}
                     <p>{m.body}</p>
                     <time>{formatTime(m.sent_at)}</time>
                   </div>

@@ -25,6 +25,54 @@
   --page-w: 1120px;
 
   color-scheme: dark;
+
+  /* Translucent nav / tab bar backgrounds */
+  --nav-bg: rgba(5, 5, 5, 0.88);
+  --tabbar-bg: rgba(5, 5, 5, 0.95);
+  --danger-border: #4a2020;
+  --primary-hover: #b39bff;
+}
+
+/* Light mode (Settings → Appearance). Same accents, tuned for a light
+   background: deeper violet and lime so they stay readable as text. */
+:root[data-theme='light'] {
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --surface-2: #efece6;
+  --border: #e2ded6;
+  --border-strong: #cbc6bc;
+  --text: #16151a;
+  --text-muted: #5f5c67;
+  --text-faint: #8b8893;
+
+  --violet: #6b46e0;
+  --violet-deep: #e6defc;
+  --lime: #5f8a00;
+  --orange: #d9531c;
+  --on-accent: #ffffff;
+  --danger: #c62828;
+
+  --nav-bg: rgba(246, 244, 239, 0.88);
+  --tabbar-bg: rgba(246, 244, 239, 0.95);
+  --danger-border: #f0c4c4;
+  --primary-hover: #5733c9;
+
+  color-scheme: light;
+}
+
+/* The stage-light artwork (hero banners, featured show, post art) is dark in
+   both modes, so anything drawn on it keeps the dark-mode colours. */
+:root[data-theme='light'] .stage {
+  --text: #f4f1ea;
+  --text-muted: #c9c5d1;
+  --text-faint: #9a97a3;
+  --violet: #a082ff;
+  --lime: #dfff61;
+  --orange: #ff7a45;
+  --border: #34343a;
+  --border-strong: #4a4a52;
+  --on-accent: #0b0b0c;
+  color: var(--text);
 }
 
 *,
@@ -121,8 +169,8 @@ button[type='submit'],
 }
 button[type='submit']:hover,
 .button.primary:hover {
-  background: #b39bff;
-  border-color: #b39bff;
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
 }
 .button.danger,
 button.danger {
@@ -220,7 +268,7 @@ legend {
   top: 0;
   z-index: 20;
   height: var(--nav-h);
-  background: rgba(5, 5, 5, 0.88);
+  background: var(--nav-bg);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
@@ -319,6 +367,57 @@ legend {
   text-decoration: none;
 }
 
+/* Profile dropdown (avatar button in the nav) */
+.profile-menu {
+  position: relative;
+}
+.profile-menu .user-chip {
+  padding: 0.25rem 0.4rem;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.profile-menu .caret {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+.profile-menu .menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  z-index: 30;
+  min-width: 190px;
+  display: grid;
+  padding: 0.35rem;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+.profile-menu .menu a,
+.profile-menu .menu button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.55rem;
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-align: left;
+}
+.profile-menu .menu a:hover,
+.profile-menu .menu button:hover {
+  background: var(--surface-2);
+  text-decoration: none;
+}
+.profile-menu .menu button {
+  border-top: 1px solid var(--border);
+  color: var(--danger);
+}
+
 .content {
   max-width: var(--page-w);
   margin: 0 auto;
@@ -345,7 +444,7 @@ legend {
 }
 .fab:hover {
   text-decoration: none;
-  background: #fff;
+  background: var(--primary-hover);
 }
 
 /* Mobile bottom tab bar (shown under 760px) */
@@ -525,6 +624,20 @@ a.chip:hover {
 }
 .post-delete {
   margin-left: auto;
+}
+
+/* Follow button (venues and artists) */
+.follow {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.detail-hero .follow {
+  margin-top: 1rem;
+}
+.follow .chip {
+  padding: 0.3rem 0.75rem;
 }
 
 /* Bookings */
@@ -1540,6 +1653,14 @@ a.chip:hover {
   font-weight: 700;
   color: var(--lime);
 }
+/* Names in Messages link to profiles but keep the surrounding text colour */
+.chat-person {
+  color: inherit;
+}
+.chat-person:hover,
+a.chat-sender:hover {
+  text-decoration: underline;
+}
 .chat-error {
   margin: 0;
   padding: 0 1.25rem;
@@ -1607,7 +1728,7 @@ a.chip:hover {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
     height: var(--tabbar-h);
-    background: rgba(5, 5, 5, 0.95);
+    background: var(--tabbar-bg);
     backdrop-filter: blur(10px);
     border-top: 1px solid var(--border);
   }
@@ -1751,7 +1872,7 @@ img.avatar {
   white-space: pre-wrap;
 }
 
-/* Edit profile */
+/* Settings */
 .settings-page {
   max-width: 720px;
 }
@@ -1794,7 +1915,7 @@ label.check {
   width: 100%;
 }
 .danger-zone {
-  border-color: #4a2020;
+  border-color: var(--danger-border);
 }
 .danger-zone .eyebrow {
   color: var(--danger);
@@ -1895,7 +2016,6 @@ form > p.row-2 > label > input {
 .track-list audio {
   width: 100%;
   height: 36px;
-  color-scheme: dark;
 }
 
 /* Artist links */

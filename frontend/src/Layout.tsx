@@ -1,4 +1,5 @@
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from './AuthContext'
 import { Avatar, Icon } from './ui'
 import type { IconName } from './ui'
@@ -53,10 +54,7 @@ export default function Layout() {
               <Icon name="search" size={20} />
             </Link>
             {user ? (
-              <Link to={`/users/${user.user_id}`} className="user-chip">
-                <Avatar name={user.username} size="sm" src={user.avatar_url} />
-                <span className="user-name">{user.username}</span>
-              </Link>
+              <ProfileMenu />
             ) : (
               <Link to="/login" className="button primary">
                 Log in
@@ -85,6 +83,75 @@ export default function Layout() {
           </NavLink>
         ))}
       </nav>
+    </div>
+  )
+}
+
+// The avatar button in the nav opens this menu: your profile, settings, log out
+function ProfileMenu() {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  // Close when clicking anywhere else or pressing Escape
+  useEffect(() => {
+    if (!open) return
+    function onPointer(e: MouseEvent) {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  if (!user) return null
+
+  function onLogout() {
+    setOpen(false)
+    logout()
+    navigate('/')
+  }
+
+  const close = () => setOpen(false)
+
+  return (
+    <div className="profile-menu" ref={ref}>
+      <button
+        type="button"
+        className="user-chip"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <Avatar name={user.username} size="sm" src={user.avatar_url} />
+        <span className="user-name">{user.username}</span>
+        <span className="caret" aria-hidden="true">▾</span>
+      </button>
+      {open && (
+        <div className="menu" role="menu">
+          <Link to={`/users/${user.user_id}`} role="menuitem" onClick={close}>
+            <Icon name="user" size={16} /> Profile
+          </Link>
+          <Link to="/settings" role="menuitem" onClick={close}>
+            <Icon name="compass" size={16} /> Settings
+          </Link>
+          {(user.role === 'artist' || user.role === 'venue_owner') && (
+            <Link to="/bookings" role="menuitem" onClick={close}>
+              <Icon name="calendar" size={16} /> Bookings
+            </Link>
+          )}
+          <button type="button" role="menuitem" onClick={onLogout}>
+            Log out
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -5,6 +5,8 @@ import { useApi } from '../useApi'
 import { useAuth } from '../AuthContext'
 import { EventRow, Icon } from '../ui'
 import { BookingRequestForm } from '../BookingRequest'
+import { FollowButton } from '../FollowButton'
+import type { FollowSummary } from '../FollowButton'
 import { price, stageClass } from '../format'
 
 type Venue = {
@@ -17,7 +19,7 @@ type Venue = {
   latitude: string | null
   longitude: string | null
   concerts: { concert_id: number; title: string; date: string; ticket_price: string }[]
-}
+} & FollowSummary
 
 export default function VenueDetail() {
   const { id } = useParams()
@@ -57,6 +59,14 @@ export default function VenueDetail() {
           </span>
           {venue.open_to_talent && <span className="pill">Open to talent</span>}
         </div>
+        {!isOwner && (
+          <FollowButton
+            key={venue.venue_id}
+            kind="venue"
+            id={venue.venue_id}
+            initial={{ follower_count: venue.follower_count, is_following: venue.is_following }}
+          />
+        )}
       </section>
 
       <div className="detail-layout">
