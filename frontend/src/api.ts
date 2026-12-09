@@ -28,3 +28,22 @@ export async function api<T = unknown>(
 
   return res.json() as Promise<T>
 }
+
+export type Uploaded = { upload_id: number; url: string; kind: 'image' | 'audio'; mime_type: string }
+
+// Sends a file's raw bytes to /api/uploads. The server checks what the file
+// really is, so the Content-Type here is only a hint.
+export async function uploadFile(file: File): Promise<Uploaded> {
+  const token = localStorage.getItem(TOKEN_KEY)
+  const res = await fetch('/api/uploads', {
+    method: 'POST',
+    headers: {
+      'Content-Type': file.type || 'application/octet-stream',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: file,
+  })
+  const body = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(body.error || `Upload failed (${res.status})`)
+  return body as Uploaded
+}

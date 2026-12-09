@@ -1,6 +1,6 @@
 //Was It Good? look: icons, avatars,
 import { Link } from 'react-router-dom'
-import { dayTime, initials } from './format'
+import { dayTime, initials, stageClass } from './format'
 
 // Icons
 const ICONS = {
@@ -56,6 +56,24 @@ const ICONS = {
   chevron: <path d="m9 6 6 6-6 6" />,
   plus: <path d="M12 5v14M5 12h14" />,
   message: <path d="M4 5h16v11H9l-5 4z" />,
+  link: (
+    <>
+      <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+      <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+    </>
+  ),
+  upload: (
+    <>
+      <path d="M12 16V4M7 9l5-5 5 5" />
+      <path d="M4 16v4h16v-4" />
+    </>
+  ),
+  trash: (
+    <>
+      <path d="M4 7h16M10 11v6M14 11v6" />
+      <path d="M6 7l1 13h10l1-13M9 7V4h6v3" />
+    </>
+  ),
   music: (
     <>
       <path d="M9 18V5l10-2v13" />
@@ -104,9 +122,20 @@ function colourFor(name: string) {
   return AVATAR_COLOURS[hash % AVATAR_COLOURS.length]
 }
 
-export function Avatar({ name, size }: { name: string; size?: 'sm' | 'lg' }) {
+// Shows the uploaded picture when there is one, otherwise coloured initials
+export function Avatar({
+  name,
+  size,
+  src,
+}: {
+  name: string
+  size?: 'sm' | 'lg' | 'xl'
+  src?: string | null
+}) {
+  const cls = `avatar ${colourFor(name)}${size ? ` ${size}` : ''}`
+  if (src) return <img className={cls} src={src} alt="" loading="lazy" />
   return (
-    <span className={`avatar ${colourFor(name)}${size ? ` ${size}` : ''}`} aria-hidden="true">
+    <span className={cls} aria-hidden="true">
       {initials(name)}
     </span>
   )
@@ -157,5 +186,16 @@ export function EventRow({
       {side && <span className="event-side">{side}</span>}
       <Icon name="chevron" className="chev" />
     </Link>
+  )
+}
+
+// Uploaded banner, or the stage-light artwork when there isn't one
+export function ProfileBanner({ src, seed }: { src: string | null | undefined; seed: number }) {
+  return src ? (
+    <div className="profile-banner">
+      <img src={src} alt="" />
+    </div>
+  ) : (
+    <div className={`profile-banner ${stageClass(seed)}`} />
   )
 }
