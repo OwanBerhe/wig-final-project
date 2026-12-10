@@ -312,15 +312,15 @@ async function reactionSummaries(postIds: number[], userId: number | undefined) 
 }
 
 // Shapes posts for the client: adds likes, dislikes and my_reaction, and
-// turns the photo's upload id into its URL
-async function postsForClient<T extends { post_id: number; image_upload_id: number | null }>(
-  posts: T[],
-  userId: number | undefined
-) {
+// turns the photo's and the author's picture upload ids into URLs
+async function postsForClient<
+  T extends { post_id: number; image_upload_id: number | null; author_avatar_upload_id: number | null },
+>(posts: T[], userId: number | undefined) {
   const summaries = await reactionSummaries(posts.map((p) => p.post_id), userId)
-  return posts.map(({ image_upload_id, ...p }) => ({
+  return posts.map(({ image_upload_id, author_avatar_upload_id, ...p }) => ({
     ...p,
     image_url: uploadUrl(image_upload_id),
+    author_avatar_url: uploadUrl(author_avatar_upload_id),
     ...summaries.get(p.post_id)!,
   }))
 }
@@ -340,6 +340,7 @@ function postQuery() {
       'p.concert_id',
       'p.author_id',
       'u.username as author_username',
+      'u.avatar_upload_id as author_avatar_upload_id',
       'p.body',
       'p.created_at',
       'p.image_upload_id',
@@ -489,6 +490,7 @@ postsRouter.get('/', optionalAuth, async (req, res, next) => {
         'p.image_upload_id',
         'p.author_id',
         'u.username as author_username',
+      'u.avatar_upload_id as author_avatar_upload_id',
         'c.concert_id',
         'c.title as concert_title',
         'v.venue_id',

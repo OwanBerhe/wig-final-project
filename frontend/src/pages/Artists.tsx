@@ -7,6 +7,7 @@ type Artist = {
     artist_id: number
     name: string
     bio: string | null
+    avatar_url: string | null
 }
 
 export default function Artists() {
@@ -35,7 +36,7 @@ export default function Artists() {
             <div className="tile-grid">
                 {data?.map((a) => (
                     <Link className="card tile" to={`/artists/${a.artist_id}`} key={a.artist_id}>
-                        <Avatar name={a.name} size="lg" />
+                        <Avatar name={a.name} size="lg" src={a.avatar_url} />
                         <h2>{a.name}</h2>
                         <p>{a.bio || 'No bio yet.'}</p>
                     </Link>
