@@ -19,7 +19,7 @@ type Concert = {
     venue_city: string
 }
 
-type ConcertDetail = { artists: { artist_id: number; name: string }[] }
+type ConcertDetail = { artists: { artist_id: number; name: string; avatar_url: string | null }[] }
 
 type Social = { tickets_sold: number; has_ticket: boolean }
 
@@ -29,6 +29,7 @@ type FeedPost = ReactionSummary & {
     image_url: string | null
     created_at: string
     author_username: string
+    author_avatar_url: string | null
     concert_id: number
     concert_title: string
     venue_id: number
@@ -39,7 +40,7 @@ type FeedPost = ReactionSummary & {
     rating_count: number
 }
 
-type Artist = { artist_id: number; user_id: number; name: string; bio: string | null }
+type Artist = { artist_id: number; user_id: number; name: string; bio: string | null; avatar_url: string | null }
 type Venue = { venue_id: number; owner_id: number; name: string; city: string }
 
 const DAY = 86_400_000
@@ -212,7 +213,7 @@ export default function Home() {
                         <ul className="people">
                             {suggestedArtists.slice(0, 3).map((a) => (
                                 <li key={`a${a.artist_id}`}>
-                                    <Avatar name={a.name} />
+                                    <Avatar name={a.name} src={a.avatar_url} />
                                     <span className="who">
                                         <Link to={`/artists/${a.artist_id}`}>{a.name}</Link>
                                         <span>Artist</span>
@@ -320,7 +321,7 @@ function Featured({ concert, now }: { concert: Concert; now: number }) {
                     {lineup.length > 0 && (
                         <span className="avatar-stack">
                             {lineup.slice(0, 3).map((a) => (
-                                <Avatar key={a.artist_id} name={a.name} size="sm" />
+                                <Avatar key={a.artist_id} name={a.name} size="sm" src={a.avatar_url} />
                             ))}
                         </span>
                     )}
@@ -359,7 +360,7 @@ function FeedCard({ post }: { post: FeedPost }) {
     return (
         <article className="card post">
             <div className="post-head">
-                <Avatar name={post.author_username} />
+                <Avatar name={post.author_username} src={post.author_avatar_url} />
                 <span className="who">
                     <strong>{post.author_username}</strong>
                     <span>

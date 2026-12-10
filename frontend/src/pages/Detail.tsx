@@ -20,7 +20,7 @@ type Concert = {
   owner_id: number
   venue_name: string
   venue_city: string
-  artists: { artist_id: number; name: string }[]
+  artists: { artist_id: number; name: string; avatar_url: string | null }[]
 }
 
 type Social = {
@@ -61,6 +61,7 @@ type Post = ReactionSummary & {
   post_id: number
   author_id: number
   author_username: string
+  author_avatar_url: string | null
   body: string
   created_at: string
   image_url: string | null
@@ -140,7 +141,7 @@ export default function Detail() {
               <ul className="people">
                 {concert.artists.map((a) => (
                   <li key={a.artist_id}>
-                    <Avatar name={a.name} />
+                    <Avatar name={a.name} src={a.avatar_url} />
                     <span className="who">
                       <Link to={`/artists/${a.artist_id}`}>{a.name}</Link>
                       <span>Artist</span>
@@ -724,7 +725,7 @@ function PostCard({
   return (
     <article className="card post">
       <div className="post-head">
-        <Avatar name={post.author_username} />
+        <Avatar name={post.author_username} src={post.author_avatar_url} />
         <span className="who">
           <strong>{post.author_username}</strong>
           <span>{timeAgo(post.created_at)}</span>

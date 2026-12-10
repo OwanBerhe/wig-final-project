@@ -4,6 +4,7 @@ import { requireAuth } from '../middleware/auth'
 import { cleanBody } from '../services/chat'
 import { LIVE_CHAT_ERRORS, listLiveMessages, liveChatAccess } from '../services/liveChat'
 import { postLiveMessage } from '../realtime'
+import { uploadUrl } from '../services/uploads'
 
 // Kept separate from the main concerts router so we don't edit the same file.
 // Mount alongside it: api.use('/concerts', concertsDetailRouter)
@@ -41,11 +42,15 @@ router.get('/:id', async (req, res) => {
     const artists = await db
       .selectFrom('concert_artist')
       .innerJoin('artist', 'artist.artist_id', 'concert_artist.artist_id')
-      .select(['artist.artist_id', 'artist.name'])
+      .innerJoin('users', 'users.user_id', 'artist.user_id')
+      .select(['artist.artist_id', 'artist.name', 'users.avatar_upload_id'])
       .where('concert_artist.concert_id', '=', id)
       .execute()
 
-    res.json({ ...concert, artists })
+    res.json({
+      ...concert,
+      artists: artists.map(({ avatar_upload_id, ...a }) => ({ ...a, avatar_url: uploadUrl(avatar_upload_id) })),
+    })
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: 'Failed to fetch concert' })
